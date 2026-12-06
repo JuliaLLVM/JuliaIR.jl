@@ -434,7 +434,9 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
     # includes, which `allocsize` can't describe; Julia 1.14 and older claim it anyway
     header_allocsize = !g.dialect.gc_alloc_sets_tag
     if which in (:gc_alloc_bytes, :gc_alloc_typed)
-        push!(f.function_attributes, alloc_size_attr(1))
+        # the type tag precedes the pointer they return, and lowered code reads it through
+        # that pointer; Julia 1.14 and older claim `allocsize` anyway
+        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
         add_gc_alloc_attributes!(g, f)
     elseif which === :gc_big_alloc
         header_allocsize && push!(f.function_attributes, alloc_size_attr(1))
@@ -446,7 +448,7 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
         # without `allocsize`: its size is that of the data, not of the object
         add_gc_alloc_attributes!(g, f)
     elseif which === :gc_alloc_typed_reset_safe
-        push!(f.function_attributes, alloc_size_attr(1))
+        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
         add_reset_safe_gc_alloc_attributes!(f)
     elseif which === :gc_big_alloc_reset_safe
         header_allocsize && push!(f.function_attributes, alloc_size_attr(1))

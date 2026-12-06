@@ -209,6 +209,11 @@ struct Dialect
     allocators have no `allocsize` attribute, as the size they take includes the header
     that precedes the pointer they return (Julia 1.15 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
+    "Whether `julia.gc_alloc_bytes` and the runtime's typed allocator have an `allocsize`
+    attribute (Julia 1.14 and older; from 1.15 on they have none, as the type tag precedes
+    the pointer they return and lowered code reads it through that pointer;
+    JuliaLang/julia#65504)."
+    gc_alloc_allocsize::Bool
     "Whether the field extractions that GC lowering creates are simplified (with LLVM's
     `InstSimplifyFolder`; Julia 1.12 and later)."
     gc_extract_simplify::Bool
@@ -433,6 +438,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
         gc_alloc_sets_tag = minor >= v"1.15",
+        gc_alloc_allocsize = minor <= v"1.14",
         gc_extract_simplify = minor >= v"1.12",
         gc_ptls_gep = minor <= v"1.11" ? :pointer : :byte,
         gc_barrier_lowering,
