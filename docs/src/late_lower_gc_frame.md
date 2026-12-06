@@ -60,6 +60,7 @@ versions are fields of `JuliaIR.Dialect`:
 | names (`jlcallframe`, `gc_slot_addr`, `.tag_addr`, `.tag`), volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
 | type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.15 on, JuliaLang/julia#65204) | yes | yes | yes | yes | yes | no |
+| `allocsize` on `julia.gc_alloc_bytes` (the type tag precedes the pointer it returns, JuliaLang/julia#65504) | yes | yes | yes | yes | yes | no |
 | extractions simplified (`InstSimplifyFolder`) | no | no | yes | yes | yes | yes |
 | task-local state addressed in pointers or bytes | pointers | pointers | bytes | bytes | bytes | bytes |
 | write barriers | lowered | lowered, named at debug level 2 | lowered, named | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
