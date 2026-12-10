@@ -290,6 +290,11 @@ end
 # run the pipeline on the input and write the output, except in a warm-up run
 function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String, stdout::IO;
                    warmup::Bool=false)
+    # Compile what this calls on every path before running it, as `@time` does. From Julia
+    # 1.15 on, a callee on a path that might not run is otherwise compiled when first
+    # called, and the warm-up doesn't write the output: the actual run would compile
+    # writing it, and print that code's IR.
+    Base.Experimental.@force_compile
     @dispose ctx=Context(; opaque_pointers=true) begin
         mod = parse_input(data, name)
         try
