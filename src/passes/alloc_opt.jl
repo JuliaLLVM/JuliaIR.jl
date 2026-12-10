@@ -147,14 +147,11 @@ function optimize_all!(opt::AllocOpt)
             info.hastypeof && optimize_tag!(opt, orig)
             continue
         end
-        # Unlike the C++ pass, keep allocations with volatile accesses: removing or splitting
-        # them would drop those accesses or make them ordinary.
-        if info.hasvolatile
-            remark(opt, :missed, "Volatile", orig, "GC allocation has volatile accesses")
-            info.hastypeof && optimize_tag!(opt, orig)
-            continue
-        end
-        if !info.addrescaped && !info.hasload && (!info.haspreserve || !info.refstore)
+        # Unlike the C++ pass, never delete or split an allocation with volatile accesses,
+        # which would drop those accesses or make them ordinary. Moving it to the stack
+        # keeps them.
+        if !info.hasvolatile && !info.addrescaped && !info.hasload &&
+           (!info.haspreserve || !info.refstore)
             # no one takes the address or reads anything, and there's no meaningful
             # preserve of fields: delete all uses
             remark(opt, :passed, "Dead Allocation", orig, "GC allocation removed")
@@ -181,7 +178,7 @@ function optimize_all!(opt::AllocOpt)
             info.hastypeof && optimize_tag!(opt, orig)
             continue
         end
-        if !info.hasunknownmem && !info.addrescaped
+        if !info.hasvolatile && !info.hasunknownmem && !info.addrescaped
             # no one cares about the memory layout of the object: split it
             remark(opt, :passed, "Stack Split Allocation", orig, "GC allocation split on stack")
             split_on_stack!(opt, orig)
@@ -192,6 +189,15 @@ function optimize_all!(opt::AllocOpt)
         if has_ref && (has_unboxed || info.addrescaped)
             remark(opt, :missed, "Escaped", orig,
                    "GC allocation could not be split since it contains both boxed and unboxed values, unable to move to stack")
+            info.hastypeof && optimize_tag!(opt, orig)
+            continue
+        end
+        # nor can an object with references and volatile accesses be moved: as an array of
+        # references, its slots aren't initialized for every allocation, and the unboxed
+        # data that a `memset` writes goes unnoticed
+        if has_ref && info.hasvolatile
+            remark(opt, :missed, "Volatile", orig,
+                   "GC allocation has references and volatile accesses, unable to move to stack")
             info.hastypeof && optimize_tag!(opt, orig)
             continue
         end

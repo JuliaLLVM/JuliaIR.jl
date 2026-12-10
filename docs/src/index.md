@@ -199,10 +199,13 @@ Differences with Julia's C++ passes:
   constant data (Julia 1.14).
 - AllocOpt preserves `memset` writes when they start in a gap before a retained field.
   The C++ pass stops at the preceding field and can lose writes to later fields.
-  Allocations with volatile accesses are kept: deleting them or splitting their fields
-  can remove volatile operations or turn them into ordinary accesses. Accesses of a
-  zero-sized type to a split allocation are supported (the C++ pass divides their offset
-  by their size, which crashes).
+  Allocations with volatile accesses are never deleted or split, which can remove
+  volatile operations or turn them into ordinary accesses. If they don't escape, they
+  are moved to the stack whole, with their accesses still volatile, unless they hold
+  references: those stay on the heap, as a move wouldn't clear their reference slots for
+  every allocation.
+  Accesses of a zero-sized type to a split allocation are supported (the C++ pass
+  divides their offset by their size, which crashes).
 - AllocOpt visits the `gc_preserve_begin` calls of an allocation in the order of its
   uses. The C++ pass keeps them in a small set, which orders them by their address in
   memory from the fifth one on. The order can matter: like the C++ pass, the port stops
