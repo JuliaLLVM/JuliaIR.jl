@@ -110,8 +110,9 @@ struct Dialect
     alloc_callsite_attrs::Bool
     "How AllocOpt initializes the stack memory of an allocation that wasn't marked
     uninitialized: `:none` (Julia 1.10), `:store` (store zero, or a frozen `undef` for
-    allocations of unknown kind; 1.11), or `:memset` (zero it; 1.12 and later). Reference
-    slots are always null-initialized, as since 1.13."
+    allocations of unknown kind; 1.11), or `:memset` (zero it; 1.12 and later). The
+    reference slots of a split allocation (as since 1.13) and the array of references of
+    an allocation moved whole are always null-initialized."
     alloc_initialization::Symbol
     "The layout of the stack memory AllocOpt allocates: `:legacy` (a legal integer or a
     byte array, aligned to a power of two up to 16; Julia 1.10 and 1.11), or `:chunked`
