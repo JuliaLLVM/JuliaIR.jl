@@ -535,6 +535,35 @@ end
             @test occursin(r"%(\d+) = getelementptr inbounds i8, ptr %mem, i64 16\n\s*%(\d+) = getelementptr inbounds i8, ptr %mem, i64 8\n\s*store ptr %\1, ptr %\2, align 8", out)
         end
 
+        # loads through the reference that `julia.pointer_to_objref` (Julia 1.15 and later)
+        # makes of the object's address are forwarded too; before, it is an unknown call
+        out = alloc_opt(memory("""
+              %objref = call ptr @julia.pointer_from_objref(ptr addrspace(11) %mem_derived)
+              %token = call token (...) @llvm.julia.gc_preserve_begin(ptr addrspace(10) %mem)
+              %obj = call ptr addrspace(10) @julia.pointer_to_objref(ptr %objref)
+              %obj_derived = addrspacecast ptr addrspace(10) %obj to ptr addrspace(11)
+              %obj_field = getelementptr inbounds i8, ptr addrspace(11) %obj_derived, i64 8
+              %data = load ptr, ptr addrspace(11) %obj_field, align 8
+              %val = load double, ptr %data, align 8
+              call void @llvm.julia.gc_preserve_end(token %token)
+              ret double %val
+            }
+            declare ptr addrspace(10) @julia.pointer_to_objref(ptr) inaccessiblememonly
+            declare token @llvm.julia.gc_preserve_begin(...)
+            declare void @llvm.julia.gc_preserve_end(token)
+            define void @unused() {
+              ret void"""))
+        if dialect.has_gc_alloc_memory
+            @test occursin("%obj = call ptr addrspace(10) @julia.pointer_to_objref(ptr %mem)", out)
+            if dialect.has_pointer_to_objref
+                @test occursin(r"%(\d+) = getelementptr inbounds i8, ptr %mem, i64 16\n(.*\n)*\s*%val = load double, ptr %\1", out)
+                @test !occursin("store ptr", out)
+            else
+                @test occursin(r"store ptr %\d+, ptr %\d+, align 8", out)
+                @test occursin("%data = load ptr, ptr addrspace(11) %obj_field", out)
+            end
+        end
+
         # a store of another value to the data pointer field prevents the forwarding
         out = alloc_opt(memory("""
               store ptr null, ptr addrspace(11) %ptr_field, align 8

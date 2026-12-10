@@ -37,6 +37,7 @@ end
     @test "julia.field_write_barrier.p13" in dm.write_barriers
 
     @test !d10.has_gc_loaded && d11.has_gc_loaded && dm.has_gc_loaded
+    @test !d14.has_pointer_to_objref && dm.has_pointer_to_objref
     @test !d10.has_call3 && d11.has_call3
     @test !d12.has_atomicmodify && d13.has_atomicmodify && dm.has_atomicmodify
     @test d10.has_combine_muladd && d11.has_combine_muladd && !d12.has_combine_muladd

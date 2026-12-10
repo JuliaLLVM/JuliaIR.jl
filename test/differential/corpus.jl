@@ -76,6 +76,14 @@ function phi_any(c::Bool, x, y)
     z[]
 end
 ptr_objref(x::MBox) = pointer_from_objref(x)
+# rooted from the conversion on (`julia.pointer_to_objref` from Julia 1.15 on)
+function objref_root(p::Ptr{Cvoid})
+    x = unsafe_pointer_to_objref(p)
+    GC.safepoint()
+    x
+end
+objref_roundtrip(x::Int) =
+    (r = Ref(x); GC.@preserve r (unsafe_pointer_to_objref(pointer_from_objref(r))::Base.RefValue{Int})[])
 function many_live(x, y, z)
     a = Ref(x); b = Ref(y); c = Ref(z)
     println(a); println(b)
@@ -274,6 +282,7 @@ const CORPUS = Any[
     (typeof_any, (Any,)), (union_ret, (Int,)), (loop_any, (Vector{Any},)),
     (pairs_any, (Vector{Any}, Vector{Any})), (tuple_any, (Any, Any)),
     (struct_any, (Any, Any)), (phi_any, (Bool, Any, Any)), (ptr_objref, (MBox,)),
+    (objref_root, (Ptr{Cvoid},)), (objref_roundtrip, (Int,)),
     (many_live, (Any, Any, Any)), (string_concat, (String, String)),
     (dict_get, (Dict{Any,Any}, Any)), (arrays_of_any, (Int,)),
     (sum_tuple, (NTuple{4,Any},)), (vector_sel, (Bool, Vector{Any})), (gc_safe_call, ()),

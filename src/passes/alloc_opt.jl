@@ -215,6 +215,7 @@ function is_safepoint(opt::AllocOpt, inst::Instruction)
     callee === nothing && return true
     # functions emitted by codegen that are not safepoints
     callee == opt.fns.pointer_from_objref && return false
+    is_fn(opt.fns.pointer_to_objref, callee) && return false
     opt.fns.gc_loaded !== nothing && callee == opt.fns.gc_loaded && return false
     callee.name == "memcmp" && return false
     return true
@@ -532,7 +533,7 @@ function forward_memory_data!(opt::AllocOpt, orig::Instruction, data::Instructio
                 push!(worklist, (user, offset))
             elseif user isa CallInst
                 callee = user.called_operand
-                if callee == fns.pointer_from_objref
+                if callee == fns.pointer_from_objref || is_fn(fns.pointer_to_objref, callee)
                     push!(worklist, (user, offset))
                 elseif is_fn(fns.gc_loaded, callee)
                     # the parent operand only roots the object; the result aliases the
