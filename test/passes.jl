@@ -1943,7 +1943,11 @@ end
     end
 
     @test JuliaIR.always_have_fma("julia.cpu.have_fma.f64", LLVM.Triple("arm64-apple-darwin")) === true
-    @test JuliaIR.always_have_fma("julia.cpu.have_fma.f16", LLVM.Triple("aarch64-unknown-linux-gnu")) === false
+    # half precision depends on `fullfp16` from Julia 1.14 on, and had no FMA before
+    aarch64 = LLVM.Triple("aarch64-unknown-linux-gnu")
+    @test JuliaIR.always_have_fma("julia.cpu.have_fma.f16", aarch64, JuliaIR.Dialect(v"1.13")) === false
+    @test JuliaIR.always_have_fma("julia.cpu.have_fma.f16", aarch64, JuliaIR.Dialect(v"1.14")) === nothing
+    @test JuliaIR.always_have_fma("julia.cpu.have_fma.f64", aarch64, JuliaIR.Dialect(v"1.14")) === true
     @test JuliaIR.always_have_fma("julia.cpu.have_fma.f64", LLVM.Triple("x86_64-unknown-linux-gnu")) === nothing
 end
 

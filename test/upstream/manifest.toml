@@ -229,6 +229,12 @@ kind = "port"
 ports = ["CPUFeatures"]
 status = "run"
 
+[fixtures."cpu-features-aarch64.ll"]
+kind = "port"
+ports = ["CPUFeatures"]
+status = "run"
+reason = "needs an AArch64 host (`REQUIRES: aarch64`)"
+
 [fixtures."cpu-features-riscv.ll"]
 kind = "port"
 ports = ["CPUFeatures"]

@@ -171,6 +171,7 @@ flag_count(mod, name) =
         declare float @llvm.muladd.f32(float, float, float)
         declare <4 x float> @vector_decl(<4 x float>)
         declare i1 @julia.cpu.have_fma.f64()
+        declare i1 @julia.cpu.have_fma.f16()
         declare i1 @julia.cpu.supports.avx()
         declare i32 @personality(...)
 
@@ -234,6 +235,10 @@ flag_count(mod, name) =
           %x = call i1 @julia.cpu.have_fma.f64()
           ret i1 %x
         }
+        define i1 @have_fma_f16() {
+          %x = call i1 @julia.cpu.have_fma.f16()
+          ret i1 %x
+        }
         define i1 @supports() {
           %x = call i1 @julia.cpu.supports.avx()
           ret i1 %x
@@ -257,7 +262,7 @@ flag_count(mod, name) =
                     "vector_signature" => (:simd,), "vector_call" => (:simd,),
                     "vector_store" => (:simd,), "vector_result_call" => (:simd,),
                     "vector_value" => (:simd,), "vector_invoke" => (:simd,),
-                    "have_fma" => (:cpu,), "supports" => (:cpu,),
+                    "have_fma" => (:cpu,), "have_fma_f16" => (:cpu,), "supports" => (:cpu,),
                     "float16" => (:float16,), "float16_vector" => (:simd,),
                     "bfloat16" => dialect.mv_bf16 ? (:bfloat16,) : ())
 
@@ -269,12 +274,15 @@ flag_count(mod, name) =
     targets = category_targets(categories)
     normalized = [JuliaIR.normalize_target(t, dialect) for t in targets]
 
-    for (triple, fma_category) in [("x86_64-unknown-linux-gnu", (:cpu,)),
-                                   ("aarch64-unknown-linux-gnu", ())]
+    for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
         ir = "target triple = \"$triple\"\n" * categories_ir * mv_flags(SKIPCLONING)
         result = multiversion(annotations, ir; targets)
+        aarch64 = startswith(triple, "aarch64")
         for (name, cats) in expected
-            name == "have_fma" && (cats = fma_category)
+            # AArch64 always has FMA for `f64`, and for `f16` it depends on the CPU
+            # (`fullfp16`) from Julia 1.14 on; before, it never has it
+            name == "have_fma" && aarch64 && (cats = ())
+            name == "have_fma_f16" && aarch64 && !dialect.cpu_fma_f16 && (cats = ())
             # the targets that clone everything, or one of the function's categories
             bits = [i - 1 for (i, t) in enumerate(normalized)
                     if i > 1 && (t.clone_all || any(in(t.clone), cats))]
