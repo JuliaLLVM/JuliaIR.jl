@@ -134,6 +134,25 @@ end
           (LLVM.version() < v"16" ? "sroa" : "sroa<preserve-cfg>")
 end
 
+@testset "cleanup after the loop passes" begin
+    # the function passes between the loop pass managers at levels 0 and 1, which Julia
+    # 1.13 added, and which at level 0 are InstSimplify and SimplifyCFG from Julia 1.15 on
+    # (JuliaLang/julia#65388)
+    function cleanup(minor, level)
+        p = JuliaPipeline(minor, minor, level, true, PIPELINE_OPTIONS)
+        passes = JuliaIR.loop_optimization!(FunctionPassManager(), p).passes
+        return filter(pass -> !occursin(r"^(loop|Before|After)", pass), passes)
+    end
+    simplifycfg = string(JuliaIR.basic_simplifycfg())
+    instcombine = string(InstCombinePass())
+    instsimplify = string(InstSimplifyPass())
+    for minor in JuliaIR.KNOWN_MINORS
+        at_level_1 = minor >= v"1.13" ? [simplifycfg, instcombine] : String[]
+        @test cleanup(minor, 1) == at_level_1
+        @test cleanup(minor, 0) == (minor >= v"1.15" ? [instsimplify, simplifycfg] : at_level_1)
+    end
+end
+
 @testset "pipeline text" begin
     @test split_pipeline("a,function(b,c<x;y>),d<e,f>") == ["a", "function(b,c<x;y>)", "d<e,f>"]
     @test split_pipeline("a") == ["a"]

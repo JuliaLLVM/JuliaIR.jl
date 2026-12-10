@@ -1,6 +1,7 @@
-# Julia 1.15's pipeline (`src/pipeline.cpp` on master at 1.15.0-DEV.818, cca11c33b7), which
-# is 1.14's except for CancellationLowering, which 1.14 reverted before its release, and
-# the forwarding of stores into hoisted loads before IndVarSimplify (#64810).
+# Julia 1.15's pipeline (`src/pipeline.cpp` on master at 1.15.0-DEV.1186, d640e14c9e),
+# which is 1.14's except for CancellationLowering, which 1.14 reverted before its release,
+# the forwarding of stores into hoisted loads before IndVarSimplify (#64810), and
+# InstSimplify instead of InstCombine after the loop passes at level 0 (#65388).
 
 aggressive_simplifycfg(::Recipe{15}) = aggressive_simplifycfg(Recipe{14}())
 
@@ -35,8 +36,15 @@ function loop_optimization!(fpm, p::JuliaPipeline, ::Recipe{15})
             add!(fpm, INVALIDATE_MEMORYSSA)
             add!(fpm, EarlyCSEPass(; memssa=true))
         end
-        add!(fpm, basic_simplifycfg())
-        add!(fpm, InstCombinePass())
+        if p.level >= 1
+            add!(fpm, basic_simplifycfg())
+            add!(fpm, InstCombinePass())
+        else
+            # InstCombine's use of dominating conditions is quadratic in the number of
+            # branches on the same value, e.g. bounds checks around the same indices
+            add!(fpm, InstSimplifyPass())
+            add!(fpm, basic_simplifycfg())
+        end
         # not one of Julia's passes, but a pass of its pipeline
         p.level >= 2 && add!(fpm, IRCE_WITH_CLEANUP.name)
         add!(fpm, LoopPassManager()) do lpm
