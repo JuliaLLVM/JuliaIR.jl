@@ -242,18 +242,18 @@ declare noalias nonnull ptr addrspace(10) @julia.gc_alloc_bytes(ptr, i64, i64) #
 ; HEADER-SAME: #[[POOL]]{{$}}
 ; CHECK-NEXT: [[N:%[0-9]+]] = zext i32 %n to i64
 ; ALLOCSIZE-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[BIG]]
-; HEADER-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[TYPED:[0-9]+]]
+; HEADER-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[POOL]]{{$}}
 ; CHECK-NEXT: [[W:%[0-9]+]] = trunc i128 %w to i64
 ; ALLOCSIZE-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[BIG]]
-; HEADER-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[TYPED]]
+; HEADER-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[POOL]]{{$}}
 ; the alignment of the intrinsic's call is kept, its metadata dropped
 ; CHECK-NEXT: %aligned = call noalias nonnull align 64 dereferenceable(16) ptr addrspace(10) @[[POOLFN]](ptr %ptls, i32 {{[0-9]+}}, i32 {{[0-9]+}}, i64 1234) #[[POOL]]{{$}}
-; From Julia 1.15 on, the pool and big-object allocators have no `allocsize`: their size
-; includes the header before the pointer they return
+; From Julia 1.15 on, no allocator has `allocsize`: the size of the pool and big-object
+; allocators includes the header before the pointer they return, and the typed allocator
+; returns a pointer that the type tag precedes, which lowered code reads through it
 ; ALLOCSIZE: attributes #[[POOL]] = { nounwind willreturn allockind("alloc") allocsize(2) memory(argmem: read, inaccessiblemem: readwrite) }
 ; ALLOCSIZE: attributes #[[BIG]] = { nounwind willreturn allockind("alloc") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
 ; HEADER: attributes #[[POOL]] = { nounwind willreturn allockind("alloc") memory(argmem: read, inaccessiblemem: readwrite) }
-; HEADER: attributes #[[TYPED]] = { nounwind willreturn allockind("alloc") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
 define void @alloc(i32 %n, i128 %w) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
@@ -366,14 +366,13 @@ declare void @julia.queue_gc_root(ptr addrspace(10))
 ; RESET: %a = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_small_alloc_reset_safe(
 ; RESET-SAME: ) #[[RESET_POOL:[0-9]+]]
 ; RESET: %b = call noalias nonnull align 8 dereferenceable(100000) ptr addrspace(10) @ijl_gc_big_alloc_reset_safe(ptr %ptls, i64 100008, i64 1234) #[[RESET_POOL]]
-; RESET: %d = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed_reset_safe(ptr %ptls, i64 %n, i64 1234) #[[RESET_TYPED:[0-9]+]]
+; RESET: %d = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed_reset_safe(ptr %ptls, i64 %n, i64 1234) #[[RESET_POOL]]{{$}}
 ; NORESET: call void @ijl_gc_queue_root(ptr addrspace(10) %c), !julia.reset_region
 ; NORESET: %a = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_small_alloc(
 ; NORESET: %b = call noalias nonnull align 8 dereferenceable(100000) ptr addrspace(10) @ijl_gc_big_alloc(ptr %ptls, i64 100008, i64 1234)
 ; NORESET: %d = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 %n, i64 1234)
-; the reset-safe pool and big-object allocators have no `allocsize` either
+; the reset-safe allocators have no `allocsize` either
 ; RESET-DAG: attributes #[[RESET_POOL]] = { nounwind willreturn allockind("alloc") }
-; RESET-DAG: attributes #[[RESET_TYPED]] = { nounwind willreturn allockind("alloc") allocsize(1) }
 ; CHECK: [[WEIGHTS]] = !{!"branch_weights", i32 1, i32 9}
 define void @barriers(ptr addrspace(10) %p, ptr addrspace(10) %c, ptr addrspace(11) %s, i64 %n) {
 top:
