@@ -147,13 +147,6 @@ function optimize_all!(opt::AllocOpt)
             info.hastypeof && optimize_tag!(opt, orig)
             continue
         end
-        # Unlike the C++ pass, keep allocations with volatile accesses: removing or splitting
-        # them would drop those accesses or make them ordinary.
-        if info.hasvolatile
-            remark(opt, :missed, "Volatile", orig, "GC allocation has volatile accesses")
-            info.hastypeof && optimize_tag!(opt, orig)
-            continue
-        end
         if !info.addrescaped && !info.hasload && (!info.haspreserve || !info.refstore)
             # no one takes the address or reads anything, and there's no meaningful
             # preserve of fields: delete all uses
@@ -919,7 +912,11 @@ function split_on_stack!(opt::AllocOpt, orig::Instruction)
                 slot_gep(slot, offset, val.value_type)
             end
             user.operands[use.operand_index] = newptr
-            # heap to stack: the access does not need to be atomic anymore
+            # heap to stack: the access does not need to be atomic anymore. LLVM's
+            # `lowerAtomicRMWInst` and `lowerAtomicCmpXchgInst`, which the C++ pass uses,
+            # emit plain accesses, so a volatile one becomes ordinary like a split load or
+            # store; `lower_atomic!` would keep it volatile.
+            user.volatile = false
             LLVM.lower_atomic!(user)
         elseif user isa CallInst
             callee = user.called_operand

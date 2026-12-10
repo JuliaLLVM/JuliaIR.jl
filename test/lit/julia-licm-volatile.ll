@@ -1,6 +1,5 @@
-; JuliaLICM hoists an allocation with volatile accesses like any other: hoisting doesn't
-; change how many volatile accesses run. (AllocOpt keeps such allocations, see
-; alloc-opt-volatile.ll; both share the escape analysis.)
+; JuliaLICM hoists an allocation with volatile accesses like any other, like the C++ pass:
+; hoisting doesn't change how many volatile accesses run.
 
 ; RUN: opt -passes=JuliaLICM -S %s | FileCheck %s
 
