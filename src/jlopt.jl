@@ -233,7 +233,11 @@ function parse_input(data::Vector{UInt8}, name::String;
             return mod
         end
         text = String(copy(data))
-        datalayout === nothing || (text = "target datalayout = \"$datalayout\"\n" * text)
+        if datalayout !== nothing
+            # (an empty layout in the input is none, but would override one in front)
+            text = "target datalayout = \"$datalayout\"\n" *
+                   replace(text, r"^[ \t]*target[ \t]+datalayout[ \t]*=[ \t]*\"\"[ \t]*$"m => "")
+        end
         return parse(LLVM.Module, text; name)
     catch err
         err isa LLVMException || rethrow()
@@ -308,8 +312,6 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
         mod = parse_input(data, name)
         try
             triple === nothing || (mod.triple = triple)
-            # like opt, refuse broken input, and verify the output
-            verify(mod)
             cpu, features = resolve_cpu(opts.cpu, opts.features)
             tm = target_machine(mod; cpu=something(cpu, ""),
                                 features=something(features, ""))
@@ -323,6 +325,8 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
                 mod = reparsed
                 triple === nothing || (mod.triple = triple)
             end
+            # like opt, refuse broken input (with its data layout), and verify the output
+            verify(mod)
             # like opt, also without a target machine (when LLVM lacks the module's
             # target), as long as the triple has an architecture
             LLVM.Triple(mod.triple).arch === :unknown ||
