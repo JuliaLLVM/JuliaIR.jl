@@ -110,6 +110,7 @@ struct GCFunctions
     gc_preserve_begin::Union{Nothing,LLVM.Function}
     gc_preserve_end::Union{Nothing,LLVM.Function}
     pointer_from_objref::Union{Nothing,LLVM.Function}
+    pointer_to_objref::Union{Nothing,LLVM.Function}
     gc_loaded::Union{Nothing,LLVM.Function}
     alloc_obj::Union{Nothing,LLVM.Function}
     alloc_memory::Union{Nothing,LLVM.Function}
@@ -133,6 +134,7 @@ function GCFunctions(mod::LLVM.Module, dialect::Dialect)
                        lookup("julia.gcroot_flush"), lookup("llvm.julia.gc_preserve_begin"),
                        lookup("llvm.julia.gc_preserve_end"),
                        lookup("julia.pointer_from_objref"),
+                       dialect.has_pointer_to_objref ? lookup("julia.pointer_to_objref") : nothing,
                        dialect.has_gc_loaded ? lookup("julia.gc_loaded") : nothing,
                        lookup("julia.gc_alloc_obj"),
                        dialect.has_gc_alloc_memory ? lookup("julia.gc_alloc_memory") : nothing,
@@ -1134,9 +1136,9 @@ const NON_SAFEPOINT_RUNTIME_CALLS = ("jl_egal__unboxed", "jl_lock_value", "jl_un
 
 function is_non_safepoint_callee(p::LateLowerGCFrame, callee::LLVM.Function)
     fns = p.fns
-    for f in (fns.pointer_from_objref, fns.gc_preserve_begin, fns.gc_preserve_end,
-              fns.typeof, fns.blackbox, fns.pgcstack_getter, fns.gc_loaded,
-              fns.pop_handler_noexcept)
+    for f in (fns.pointer_from_objref, fns.pointer_to_objref, fns.gc_preserve_begin,
+              fns.gc_preserve_end, fns.typeof, fns.blackbox, fns.pgcstack_getter,
+              fns.gc_loaded, fns.pop_handler_noexcept)
         is_fn(f, callee) && return true
     end
     is_write_barrier(fns, callee) && return true
@@ -2236,6 +2238,10 @@ function cleanup_call!(p::LateLowerGCFrame, call::Instruction, S, frame::Instruc
        is_fn(fns.gc_preserve_end, callee)
         # no replacement
     elseif is_fn(fns.pointer_from_objref, callee)
+        replace_call!(LLVM.AddrSpaceCastInst(LLVM.before(call), call.arguments[1],
+                                             call.value_type), call, S)
+    elseif is_fn(fns.pointer_to_objref, callee)
+        # the roots are placed, so the definition no longer has to be kept in place
         replace_call!(LLVM.AddrSpaceCastInst(LLVM.before(call), call.arguments[1],
                                              call.value_type), call, S)
     elseif is_fn(fns.gc_loaded, callee)

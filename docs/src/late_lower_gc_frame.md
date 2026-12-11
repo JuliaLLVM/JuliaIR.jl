@@ -22,8 +22,9 @@ that the function pushes onto its task's GC stack. The pass
    to a call of the runtime, followed by the initialization of the Memory's header),
    `julia.typeof`, write barriers, jlcalls (`julia.call*`),
    calls with a `gc-transition` bundle (switching the thread to the GC-safe state around
-   them), `julia.pointer_from_objref` and `julia.gc_loaded`, and removes the metadata,
-   intrinsics and operand bundles that only hold before this pass.
+   them), `julia.pointer_from_objref`, `julia.pointer_to_objref` and `julia.gc_loaded`,
+   and removes the metadata, intrinsics and operand bundles that only hold before this
+   pass.
 
 [FinalLowerGC](final_lower_gc.md) then lowers the frame intrinsics and
 `julia.gc_alloc_bytes` to Julia's runtime.
@@ -125,6 +126,7 @@ The function may contain the following, which the pass rewrites:
 | `insertvalue undef, ...` or `insertvalue poison, ...` | `insertvalue zeroinitializer, ...` (SROA starts such chains from `undef`, and the fields of aggregates with tracked pointers must not be) |
 | `llvm.julia.gc_preserve_begin`, `llvm.julia.gc_preserve_end`, `julia.gcroot_flush` calls | removed |
 | `julia.pointer_from_objref(obj)` | `addrspacecast obj` |
+| `julia.pointer_to_objref(ptr)` (Julia 1.15 and later) | `addrspacecast ptr` |
 | `julia.gc_loaded(parent, ptr)` (Julia 1.11 and later) | `addrspacecast ptr` |
 | `julia.call(fptr, f, args...)`, `julia.call2(fptr, arg1, f, args...)`, `julia.call3(fptr, f, args...)` (1.11 and later) | `fptr(f, frame, nargs)` (or `fptr(f, frame, nargs, arg1)`), with `args` stored in an array (`jlcallframe` from Julia 1.11 on) allocated once per function, as large as the largest jlcall needs |
 | a call with the `julia.gc_alloc_zeroinit_indirect(offset, size)` operand bundle (Julia 1.13.4 and later, on `jl_alloc_genericmemory_unchecked`) | the call, followed by a `memset` of `size` bytes at the data pointer stored at `offset` in the new object (nothing for a constant size of 0) |

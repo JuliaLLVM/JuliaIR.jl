@@ -57,6 +57,13 @@ struct Dialect
     has_call3::Bool
     "Whether `julia.gc_loaded` exists."
     has_gc_loaded::Bool
+    "Whether `julia.pointer_to_objref` exists (Julia 1.15 and later; JuliaLang/julia#65207):
+    the code generator converts a pointer to an object reference (`ccall(:jl_value_ptr, Any,
+    ...)`, which `unsafe_pointer_to_objref` uses) with a call of it instead of an
+    `addrspacecast`, so that the object is rooted from that point on. LateLowerGCFrame
+    treats it as the definition of a tracked value that is not a safepoint, and lowers it
+    to the cast once the roots are placed."
+    has_pointer_to_objref::Bool
     "Whether `julia.atomicmodify.*` intrinsics exist (lowered by ExpandAtomicModify)."
     has_atomicmodify::Bool
     "The exception handlers that LowerExcHandlers lowers, by the signature of
@@ -399,6 +406,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         write_barriers,
         has_call3 = minor >= v"1.11",
         has_gc_loaded = minor >= v"1.11",
+        has_pointer_to_objref = minor >= v"1.15",
         has_atomicmodify = minor >= v"1.13",
         except_enter = minor == v"1.10" ? :no_task :
                        minor == v"1.11" ? :task :

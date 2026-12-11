@@ -17,6 +17,7 @@ struct JuliaFunctions
     gc_preserve_begin::Union{Nothing,LLVM.Function}
     gc_preserve_end::Union{Nothing,LLVM.Function}
     pointer_from_objref::Union{Nothing,LLVM.Function}
+    pointer_to_objref::Union{Nothing,LLVM.Function}
     gc_loaded::Union{Nothing,LLVM.Function}
     # all write barriers, and the field barriers whose even arguments are written slots
     write_barriers::Vector{LLVM.Function}
@@ -34,6 +35,8 @@ function JuliaFunctions(mod::LLVM.Module, dialect::Dialect)
                           lookup("llvm.julia.gc_preserve_begin"),
                           lookup("llvm.julia.gc_preserve_end"),
                           lookup("julia.pointer_from_objref"),
+                          dialect.has_pointer_to_objref ?
+                              lookup("julia.pointer_to_objref") : nothing,
                           dialect.has_gc_loaded ? lookup("julia.gc_loaded") : nothing,
                           barriers, field_barriers)
 end

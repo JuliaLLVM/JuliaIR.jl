@@ -2,7 +2,7 @@
 ; GC frame, as GPU back-ends have them after their own GC lowering.
 
 ; RUN: split-file %s %t
-; RUN: opt -passes='function(jl-late-gc-cleanup)' -S %t/rewrites.ll | FileCheck %t/rewrites.ll --check-prefixes=CHECK,%if julia-1.10 %{V110%} %else %{V111%}
+; RUN: opt -passes='function(jl-late-gc-cleanup)' -S %t/rewrites.ll | FileCheck %t/rewrites.ll --check-prefixes=CHECK,%if julia-1.10 %{V110%} %else %{V111%},%if julia-ge-1.15 %{V115%} %else %{V114%}
 
 ; the TBAA types whose tags are made mutable depend on the Julia version
 ; RUN: %if julia-1.10 %{ opt -passes='function(jl-late-gc-cleanup)' -S %t/tbaa.ll | FileCheck %t/tbaa.ll --check-prefix=V110 %}
@@ -14,6 +14,7 @@
 ; RUN: %if julia-1.14 %{ not opt -passes='function(jl-late-gc-cleanup)' -S %t/unsupported.ll 2>&1 | FileCheck %t/unsupported.ll --check-prefix=V114 %}
 ; RUN: opt -passes='function(jl-late-gc-cleanup)' -S %t/supported.ll | FileCheck %t/supported.ll
 ; RUN: %if julia-1.14 %{ not opt -passes='function(jl-late-gc-cleanup)' -S %t/unsupported-calls.ll 2>&1 | FileCheck %t/unsupported-calls.ll %}
+; RUN: %if julia-ge-1.15 %{ not opt -passes='function(jl-late-gc-cleanup)' -S %t/invoke-to-objref.ll 2>&1 | FileCheck %t/invoke-to-objref.ll %}
 ; a GC stack needs a GC frame as soon as values must be rooted, also when it is not used
 ; RUN: not opt -passes='function(jl-late-gc-cleanup)' -S %t/unused-gcstack.ll 2>&1 | FileCheck %t/unused-gcstack.ll
 ; RUN: not opt -passes='function(jl-late-gc-cleanup)' -S %t/frame-intrinsics.ll 2>&1 | FileCheck %t/frame-intrinsics.ll
@@ -45,6 +46,7 @@ declare void @llvm.julia.gc_preserve_end(token)
 declare void @julia.gcroot_flush()
 declare ptr @julia.pointer_from_objref(ptr addrspace(10))
 declare ptr addrspace(13) @julia.gc_loaded(ptr addrspace(10), ptr)
+declare ptr addrspace(10) @julia.pointer_to_objref(ptr) inaccessiblememonly
 declare ptr addrspace(10) @jl_alloc_genericmemory_unchecked(ptr, i64, ptr addrspace(10))
 declare void @use(ptr addrspace(10))
 declare void @llvm.assume(i1)
@@ -92,6 +94,16 @@ define i64 @intrinsics(ptr addrspace(10) %obj) {
   %val = load i64, ptr addrspace(13) %field
   call void @llvm.julia.gc_preserve_end(token %tok)
   ret i64 %val
+}
+
+; julia.pointer_to_objref (Julia 1.15 and later; before, an unknown function)
+; CHECK-LABEL: @to_objref(
+; V115-NEXT: %obj = addrspacecast ptr %p to ptr addrspace(10)
+; V114-NEXT: %obj = call ptr addrspace(10) @julia.pointer_to_objref(ptr %p)
+; CHECK-NEXT: ret ptr addrspace(10) %obj
+define ptr addrspace(10) @to_objref(ptr %p) {
+  %obj = call ptr addrspace(10) @julia.pointer_to_objref(ptr %p)
+  ret ptr addrspace(10) %obj
 }
 
 ; jlcalls pass their arguments in one array per function, as large as needed (named
@@ -369,6 +381,23 @@ define void @unsupported_calls() personality ptr @personality {
           to label %cont unwind label %lpad
 cont:
   invoke void @ext() [ "gc-transition"(ptr null) ]
+          to label %done unwind label %lpad
+done:
+  ret void
+lpad:
+  %lp = landingpad { ptr, i32 } cleanup
+  ret void
+}
+
+;--- invoke-to-objref.ll
+; CHECK: UnsupportedInputError: function invoke_to_objref contains constructs that LateGCCleanup does not support
+; CHECK-NEXT: invoke of a Julia intrinsic or with Julia's operand bundles: only calls are supported
+; CHECK-NEXT: %obj = invoke ptr addrspace(10) @julia.pointer_to_objref(ptr %p)
+declare ptr addrspace(10) @julia.pointer_to_objref(ptr)
+declare i32 @personality(...)
+
+define void @invoke_to_objref(ptr %p) personality ptr @personality {
+  %obj = invoke ptr addrspace(10) @julia.pointer_to_objref(ptr %p)
           to label %done unwind label %lpad
 done:
   ret void

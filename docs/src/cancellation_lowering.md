@@ -41,9 +41,9 @@ For each function, in this order:
    need it: lifetime markers, debug intrinsics, `llvm.assume`, `llvm.expect`,
    `llvm.prefetch`, intrinsics that neither access memory nor have side effects
    (`llvm.maximum`, `llvm.fma`, ...), `setjmp`, `julia.safepoint`,
-   `julia.pointer_from_objref`, `julia.gc_loaded`, allocations and write barriers. Other
-   intrinsic calls are unsafe points, including `llvm.memset` and the
-   `llvm.julia.gc_preserve_*` markers. A region is closed with a relaxed store
+   `julia.pointer_from_objref`, `julia.pointer_to_objref`, `julia.gc_loaded`, allocations
+   and write barriers. Other intrinsic calls are unsafe points, including `llvm.memset`
+   and the `llvm.julia.gc_preserve_*` markers. A region is closed with a relaxed store
    (`store atomic volatile ptr null, ... monotonic`) and a signal fence.
 5. It closes the region before every return that a publication reaches (before a
    `musttail` call, which must stay next to its return).
