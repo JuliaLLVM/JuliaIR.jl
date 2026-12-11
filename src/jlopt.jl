@@ -311,11 +311,13 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
             # target), as long as the triple has an architecture
             LLVM.Triple(mod.triple).arch === :unknown ||
                 set_function_attributes!(mod, something(cpu, ""), something(features, ""))
-            # the target that CPUFeatures folds for, if given
-            cpu_target = (; target_cpu=cpu, target_features=features)
+            # the target that CPUFeatures folds for, if given (of one type either way)
+            cpu_target = @NamedTuple{target_cpu::Union{Nothing,String},
+                                     target_features::Union{Nothing,String}}((cpu, features))
             try
                 @dispose pb=PassBuilder() begin
-                    register!(pb; ports=true, options=Dict(CPU_FEATURES.name => cpu_target))
+                    register!(pb; ports=true,
+                              options=Dict{String,NamedTuple}(CPU_FEATURES.name => cpu_target))
                     add!(pb, pipeline)
                     run!(pb, mod, tm)
                 end
@@ -405,27 +407,30 @@ function jlopt_main(args::Vector{String})
         jlopt(args)
         return 0
     catch err
-        if err isa JloptError
-            showerror(Base.stderr, err)
-            println(Base.stderr)
-            return 1
-        end
-        ex = err isa PassException ? err.ex : err
-        if ex isa FatalPassError || ex isa GCInvariantError
-            showerror(Base.stderr, ex isa FatalPassError ? ex.ex : ex)
-            println(Base.stderr)
+        message, fatal = error_report(err, catch_backtrace())
+        println(Base.stderr, message)
+        if fatal
             flush(Base.stderr)
             ccall(:abort, Cvoid, ())
         end
-        if ex isa UnsupportedInputError || ex isa RuntimeError || ex isa CPUFeaturesError ||
-           ex isa DeclarationError
-            showerror(Base.stderr, ex)
-            println(Base.stderr)
-            return 1
-        end
-        print(Base.stderr, "jlopt: ")
-        showerror(Base.stderr, err, catch_backtrace())
-        println(Base.stderr)
         return 1
     end
+end
+
+# The message that `jlopt_main` reports for an error, and whether it is fatal. Formatted
+# into a string rather than onto the standard error stream (whose properties, like color,
+# it keeps): printing an error compiles for the stream's type, which differs between
+# terminals, pipes and files, while the precompilation workload can compile this for all.
+function error_report(@nospecialize(err), bt)
+    render(args...) = sprint(showerror, args...; context=Base.stderr)
+    err isa JloptError && return render(err), false
+    ex = err isa PassException ? err.ex : err
+    if ex isa FatalPassError || ex isa GCInvariantError
+        return render(ex isa FatalPassError ? ex.ex : ex), true
+    end
+    if ex isa UnsupportedInputError || ex isa RuntimeError || ex isa CPUFeaturesError ||
+       ex isa DeclarationError
+        return render(ex), false
+    end
+    return "jlopt: " * render(err, bt), false
 end

@@ -79,7 +79,7 @@ may_read_or_write_memory(inst::Instruction) =
 # reordered with the atomic access (C++ `canReorderWithRMW`). Conservatively, no other
 # instruction of the function may write memory, nor read it unless the function is
 # `nosync`, and if another instruction reads memory, `target` may not write it.
-function can_reorder_with_rmw(target::Instruction, verifyop::Bool)
+function can_reorder_with_rmw(@nospecialize(target::Instruction), verifyop::Bool)
     verifyop || return true
     op = target.parent.parent
     nosync = haskey(op.function_attributes, :nosync)

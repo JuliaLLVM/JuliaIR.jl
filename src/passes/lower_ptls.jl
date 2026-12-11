@@ -441,8 +441,9 @@ function lower_ptls!(mod::LLVM.Module, am, opts::PassOptions)
     tls_getters = opts.extra.tls_getters
     tls_getters && dialect.ptls_jit_getter === :address &&
         throw(ArgumentError("the option tls-getters only exists from Julia 1.14 on, not on $(running_julia())"))
-    getters = [(name, get(mod.functions, name, nothing), name == PGCSTACK_GETTER_OR_NEW)
-               for name in (PGCSTACK_GETTER, PGCSTACK_GETTER_OR_NEW)]
+    getters = Tuple{String,Union{Nothing,LLVM.Function},Bool}[
+        (name, get(mod.functions, name, nothing), name == PGCSTACK_GETTER_OR_NEW)
+        for name in (PGCSTACK_GETTER, PGCSTACK_GETTER_OR_NEW)]
     all(g -> g[2] === nothing, getters) && return PreservedAnalyses(AllAnalyses)
     @dispose builder=IRBuilder() begin
         gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod))

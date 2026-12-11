@@ -102,6 +102,14 @@ option_spec(@nospecialize(default)) = option(typeof(default), default)
 option_specs(options::NamedTuple) = map(option_spec, options)
 option_defaults(specs::NamedTuple) = map(spec -> spec.default, specs)
 
+# The values of the options declared by `specs`, from `given` (a dictionary). Typed by the
+# declarations rather than by the values, so that a pass is compiled once whichever of its
+# options a pipeline gives.
+function option_tuple(specs::NamedTuple, given)
+    T = NamedTuple{keys(specs), Tuple{(spec.type for spec in specs)...}}
+    return T(Tuple(given[k] for k in keys(specs)))
+end
+
 # the type of the values of an option other than `nothing`
 function nonnothing(@nospecialize(T::Type))
     T isa Union || return T
@@ -284,7 +292,7 @@ function parse_options(str::AbstractString; fp16::Symbol=:auto, bf16::Symbol=:au
         check_value(spec, given[k], "option $(option_key(k))")
     end
     dialect = running_dialect(fp16, bf16, gc_barrier)
-    return PassOptions(dialect, NamedTuple{keys(specs)}(Tuple(given[k] for k in keys(specs))))
+    return PassOptions(dialect, option_tuple(specs, given))
 end
 
 # the options as text, the inverse of `parse_options` with the same `options`, without the
@@ -462,7 +470,7 @@ function option_values(def::PassDefinition, kwargs)
             throw(ArgumentError("unknown option $k for pass $(def.name)"))
         given[k] = convert_option(def.options[k], v, "option $k of pass $(def.name)")
     end
-    return NamedTuple{keys(def.options)}(Tuple(given[k] for k in keys(def.options)))
+    return option_tuple(def.options, given)
 end
 
 """
