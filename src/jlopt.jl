@@ -301,6 +301,12 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
             cpu, features = resolve_cpu(opts.cpu, opts.features)
             tm = target_machine(mod; cpu=something(cpu, ""),
                                 features=something(features, ""))
+            # like opt (LLVM 18 and later), give a module without a data layout that of
+            # the target machine of its triple
+            if tm !== nothing && LLVM.version() >= v"18" &&
+               isempty(string(mod.datalayout))
+                DataLayout(dl -> mod.datalayout = dl, tm)
+            end
             # like opt, also without a target machine (when LLVM lacks the module's
             # target), as long as the triple has an architecture
             LLVM.Triple(mod.triple).arch === :unknown ||
