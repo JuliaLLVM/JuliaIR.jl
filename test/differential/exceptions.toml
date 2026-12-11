@@ -363,6 +363,14 @@ reason = "as above, where the C++'s llvm_unreachable crashes instead"
 decision = "LowerPTLS deviation (docs/src/lower_ptls.md)"
 
 [[RemoveJuliaAddrspaces]]
+julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
+side = "both"
+lines = '^(\S+:)\s+; preds = .*$'
+replace = '\1'
+reason = "function bodies are moved, which keeps the order of the uses of blocks, as from Julia 1.14.0-beta2 on (the C++ of 1.14.0-beta1 and older clones them, which puts the uses in the order of their users): the printed predecessor lists differ in order"
+decision = "docs/src/remove_addrspaces.md: Differences with Julia's C++ passes (JuliaLang/julia#65016)"
+
+[[RemoveJuliaAddrspaces]]
 julia = ["1.14", "1.15"]
 side = "port"
 lines = '^(@.* = external .*global .*), !julia\.constgv !\d+$'
