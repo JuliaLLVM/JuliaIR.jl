@@ -223,7 +223,13 @@ Differences with Julia's C++ passes:
   `llvm.memset` overloaded on the type of the length (the C++ pass uses the type of the
   value, which makes the call invalid), and keeps `llvm.memset.inline` (the C++ pass
   turns it into `llvm.memset`). RemoveNI also removes a `ni:` component at the start of
-  the data layout (the C++ pass only finds one preceded by `-`).
+  the data layout (the C++ pass only finds one preceded by `-`). AllocOpt clears the
+  memory of an allocation with references that it moves to the stack whole, unless the
+  allocation is marked uninitialized, on every Julia version. The C++ pass leaves it
+  uninitialized, which only works while the code generator stores null into the fields
+  that `new` leaves undefined; since Julia 1.13.4 (JuliaLang/julia#60924) it doesn't, so
+  reading such a field is undefined behavior (fix in JuliaLang/julia#65612).
+  For IR of earlier versions, the port's clear is redundant.
 - DemoteFloat16's `fp16` and `bf16` options override the Julia version's rule, and its
   `jit_features=false` option ignores the JIT's features for functions without
   `target-features` (Julia 1.10, 1.11), like the C++ pass in `opt`. It leaves alone

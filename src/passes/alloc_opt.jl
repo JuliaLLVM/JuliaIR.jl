@@ -452,11 +452,14 @@ function clear_attributes!(call::Instruction)
     end
 end
 
-# initialize stack memory that replaces an allocation, if the allocation was initialized
-function initialize_alloca!(opt::AllocOpt, buff::Instruction, at::Instruction)
+# initialize stack memory that replaces an allocation, if the allocation was initialized.
+# An array of references (`refs`) is zeroed on every version, like the reference slots of a
+# split allocation.
+function initialize_alloca!(opt::AllocOpt, buff::Instruction, at::Instruction;
+                            refs::Bool=false)
     kind = opt.info.allockind
     kind & ALLOCKIND_UNINITIALIZED != 0 && return
-    initialization = opt.dialect.alloc_initialization
+    initialization = refs ? :memset : opt.dialect.alloc_initialization
     initialization === :none && return
     T = buff.allocated_type
     position_at!(opt, at)
@@ -470,8 +473,9 @@ function initialize_alloca!(opt::AllocOpt, buff::Instruction, at::Instruction)
         end
         store!(opt.builder, init, buff)
     else
+        nbytes = abi_size(opt.dl, T) * alloca_array_size(buff)
         memset!(opt.builder, buff, ConstantInt(LLVM.Int8Type(), 0),
-                ConstantInt(LLVM.Int64Type(), abi_size(opt.dl, T)), buff.alignment)
+                ConstantInt(LLVM.Int64Type(), nbytes), buff.alignment)
     end
 end
 
@@ -600,7 +604,10 @@ function move_to_stack!(opt::AllocOpt, orig::Instruction, sz::Int, has_ref::Bool
         alloca!(builder, stack_type(opt, sz, align); align)
     end
     insert_lifetime!(opt, buff, sz, orig)
-    sz != 0 && !has_ref && initialize_alloca!(opt, buff, orig)
+    # with references, this also clears the fields that `new` left undefined, which the GC
+    # lowering of a heap allocation would have cleared (JuliaLang/julia#60924 left that to it
+    # in 1.13.4; fix in JuliaLang/julia#65612, adopted for every version)
+    sz != 0 && initialize_alloca!(opt, buff, orig; refs=has_ref)
     if is_fn(opt.fns.alloc_memory, orig.called_operand)
         # initialize the header like the allocation would have; the data was zeroed above
         @assert !has_ref && opt.info.allockind & ALLOCKIND_UNINITIALIZED == 0

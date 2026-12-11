@@ -57,6 +57,16 @@ accept = '^  %\d+ = call [^@]*@julia\.gc_alloc_obj\('
 reason = "as for alloc_refpair: an allocation initialized with an atomic store"
 decision = "docs/src/index.md: AllocOpt escape analysis"
 
+# The port clears the stack copy of an allocation with references that it moves whole,
+# unless the allocation is uninitialized; the C++ pass leaves it uninitialized (fix in
+# JuliaLang/julia#65612).
+[[AllocOpt]]
+input = "llvmpasses/alloc-opt-unsized.ll"
+side = "port"
+lines = '^  call void @llvm\.memset\.p0\.i64\(ptr align 16 %\d+, i8 0, i64 8000, i1 false\)$|^declare void @llvm\.memset\.p0\.i64\('
+reason = "the port clears the 8000-byte array of references that replaces the allocation; the C++ pass leaves it uninitialized, which makes reading a field that `new` left undefined undefined behavior since Julia 1.13.4 (fix in JuliaLang/julia#65612)"
+decision = "docs/src/index.md: AllocOpt bugs no Julia version has fixed"
+
 [[AllocOpt]]
 input = "llvmpasses/gc-writebarrier-volatile.ll"
 julia = ["1.12", "1.13"]
