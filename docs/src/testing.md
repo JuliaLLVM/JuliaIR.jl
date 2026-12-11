@@ -83,8 +83,9 @@ systems such as NFS don't guarantee this.
 pointers, runs a pipeline that may contain this package's passes, and writes the result.
 The names of Julia's C++ passes that this package ports (e.g. `AllocOpt`) are mapped to
 the ports, other names are left to LLVM (including, when running on Julia's own LLVM,
-Julia's C++ passes). `jlopt --help` lists its options. `JULIAIR_MAP_PASSES=0` disables
-the mapping.
+Julia's C++ passes). `jlopt --help` lists its options. To run Julia's C++ passes under
+their own names, use LLVM's `opt` with Julia's code generator library as a pass plugin, as
+the reference check of the upstream harness (below) does.
 
 To use it outside the test suite, run it with a project that provides JuliaIR, e.g.
 `julia --project=test bin/jlopt -passes=jl-remove-ni -S input.ll` (Julia 1.12 and later,

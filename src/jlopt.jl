@@ -115,7 +115,6 @@ Base.@kwdef mutable struct JloptOptions
     triple::Union{Nothing,String} = nothing
     cpu::Union{Nothing,String} = nothing
     features::Union{Nothing,String} = nothing
-    map_passes::Bool = true
     llvm_options::Vector{String} = String[]
 end
 
@@ -138,8 +137,6 @@ const JLOPT_USAGE = """
                                 with its features); also the target that CPUFeatures
                                 (jl-cpu-features) folds for (which, unlike Julia's C++
                                 pass by name in opt, then uses them)
-      -map-julia-passes=0       don't replace Julia's C++ passes and pipeline by the ports
-                                (default: \$JULIAIR_MAP_PASSES, or 1)
       -verify-memoryssa, -print-before=PASS, -print-after=PASS, -print-before-all,
       -print-after-all, -print-module-scope, -force-vector-width=N
                                 LLVM options, set for the whole process
@@ -157,7 +154,6 @@ const JLOPT_USAGE = """
 
 function parse_jlopt_args(args::Vector{String})
     opts = JloptOptions()
-    opts.map_passes = get(ENV, "JULIAIR_MAP_PASSES", "1") != "0"
     i = 1
     # the next argument, as the value of option `arg`
     function value!(arg)
@@ -186,8 +182,6 @@ function parse_jlopt_args(args::Vector{String})
         elseif (m = match(r"^--?mattr=(.*)$", arg)) !== nothing
             # (a list, which repeated options extend)
             opts.features = join(filter(!isempty, [something(opts.features, ""), m[1]]), ",")
-        elseif (m = match(r"^--?map-julia-passes=([01])$", arg)) !== nothing
-            opts.map_passes = m[1] == "1"
         elseif occursin(LLVM_OPTIONS, arg)
             push!(opts.llvm_options, "-" * lstrip(arg, '-'))
         elseif (m = match(r"^--?enable-new-pm=([01])$", arg)) !== nothing
@@ -252,7 +246,7 @@ function jlopt(args::Vector{String}; @nospecialize(stdin::IO=stdin),
     # code compiled by the precompilation workload serves them all)
     opts = parse_jlopt_args(args)
     opts.pipeline === nothing && throw(JloptError("no pipeline given; use -passes=..."))
-    pipeline = opts.map_passes ? port_pipeline(opts.pipeline) : opts.pipeline
+    pipeline = port_pipeline(opts.pipeline)
 
     input = something(opts.input, "-")
     data = if input == "-"

@@ -7,7 +7,7 @@
             ; REQUIRES: julia-ge-1.12
             ; RUN: %if julia-1.13 %{ opt -passes=jl-remove-ni -S %s %}
             ; RUN: %if julia-1.31 || julia-ge-1.1 %{ opt -passes=jl-remove-ni -S %s %}
-            ; RUN: opt -map-julia-passes=0 --load-pass-plugin=libjulia-codegen%shlibext -S %s
+            ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -S %s
             ; REQUIRES: julia-llvm
             """)
         @test unknown_julia_features(dir) == ["typo.ll:3: julia-1.31", "typo.ll:3: julia-ge-1.1"]
