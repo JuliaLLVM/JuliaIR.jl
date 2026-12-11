@@ -170,6 +170,7 @@ struct GCIntrinsics
     lifetime_start::Intrinsic
     lifetime_end::Intrinsic
     memset::Intrinsic
+    memset_inline::Intrinsic
 end
 GCIntrinsics() = GCIntrinsics(
     Intrinsic("llvm.masked.load"),
@@ -179,6 +180,7 @@ GCIntrinsics() = GCIntrinsics(
     Intrinsic("llvm.lifetime.start"),
     Intrinsic("llvm.lifetime.end"),
     Intrinsic("llvm.memset"),
+    Intrinsic("llvm.memset.inline"),
 )
 
 mutable struct LateLowerGCFrame
@@ -1704,12 +1706,14 @@ function recursively_visit_intrinsics(f, @nospecialize(v::Value))
     end
 end
 
-# whether a store or memset in the prologue stores null to a rooted alloca, which the
-# frame's slots already are; `nothing` stops the scan
+# whether a store or memset (`llvm.memset` or `llvm.memset.inline`, C++'s `MemSetInst`) in
+# the prologue stores null to a rooted alloca, which the frame's slots already are;
+# `nothing` stops the scan
 function prologue_null_store(p::LateLowerGCFrame, S::State, inst::Instruction)
     if inst isa LLVM.StoreInst
         ptr, val, vol = inst.operands[2], inst.operands[1], inst.volatile
-    elseif inst isa LLVM.CallInst && intrinsic_is(inst, p.intrinsics.memset)
+    elseif inst isa LLVM.CallInst && (intrinsic_is(inst, p.intrinsics.memset) ||
+                                      intrinsic_is(inst, p.intrinsics.memset_inline))
         ptr, val = inst.operands[1], inst.operands[2]
         vol = convert(Int, inst.operands[4]) != 0
     else
