@@ -262,11 +262,13 @@ reprints(runs) = any(((run, status, _, _),) -> status == :run && !checks_stderr(
 ported_names(pipeline) = unique(m.match for m in eachmatch(r"\bjl-[a-z0-9-]+", pipeline))
 
 # What happens to a RUN line in the C++ reference check: `(status, reason, pipelines)`.
-# It runs as upstream does, with LLVM's `opt`, except that re-printing the output for a
-# newer LLVM (`reprint`) cannot keep typed pointers, which only older LLVMs have.
+# It runs as upstream does, with LLVM's `opt`. Re-printing the output for a newer LLVM
+# (`reprint`) validates the compatibility patches that the ports run with; the ports skip
+# RUN lines with typed pointers, which a newer LLVM can't print anyway, so it skips them.
 function classify_reference_run(run::RunLine; reprint::Bool=false)
     reprint && occursin(r"--?opaque-pointers=0", run.command) &&
-        return (:skip, "typed pointers, which the newer LLVM cannot print", String[])
+        return (:skip, "typed pointers, which the ports skip and the newer LLVM can't print",
+                String[])
     return (:run, "", String[])
 end
 

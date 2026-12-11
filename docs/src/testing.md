@@ -301,10 +301,12 @@ julia --project=test test/upstream/run.jl julia-src --reference-llvm /path/to/ne
 ```
 
 This runs Julia's C++ passes on their bundled LLVM, as `--reference` does, then reprints
-their output with the newer `opt` and checks it with the adjacent `FileCheck`. Output with
-typed pointers can't be reprinted: RUN lines with `--opaque-pointers=0` are skipped, and
-so are fixtures with a `reprint` entry in the manifest. Only the LLVM compatibility
-patches apply, so a port-specific bug cannot justify changing an upstream expectation.
+their output with the newer `opt` and checks it with the adjacent `FileCheck`. A newer
+LLVM can't print typed pointers, so RUN lines with `--opaque-pointers=0` are skipped (as
+the ports skip them, no compatibility patch applies to them), and so are fixtures with a
+`reprint` entry in the manifest, whose checks expect typed pointers without such a flag.
+Only the LLVM compatibility patches apply, so a port-specific bug cannot justify changing
+an upstream expectation.
 The `compatibility` job runs this check for every Julia version before testing the ports.
 
 Bitcode passes through unchanged for the newer LLVM to read. Stderr diagnostics are
