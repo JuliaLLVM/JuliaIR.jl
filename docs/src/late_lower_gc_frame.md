@@ -18,7 +18,7 @@ that the function pushes onto its task's GC stack. The pass
    stores the values to their slots before the safepoints they need to survive, and
    moves allocas of tracked pointers into the frame (`julia.get_gc_frame_slot`);
 5. cleans up: lowers allocations (`julia.gc_alloc_obj` to `julia.gc_alloc_bytes` and,
-   before Julia 1.15, a store of the type tag; `julia.gc_alloc_memory` to the same, or
+   before Julia 1.14.0-beta2, a store of the type tag; `julia.gc_alloc_memory` to the same, or
    to a call of the runtime, followed by the initialization of the Memory's header),
    `julia.typeof`, write barriers, jlcalls (`julia.call*`),
    calls with a `gc-transition` bundle (switching the thread to the GC-safe state around
@@ -60,7 +60,7 @@ versions are fields of `JuliaIR.Dialect`:
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
 | names (`jlcallframe`, `gc_slot_addr`, `.tag_addr`, `.tag`), volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
-| type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.15 on, JuliaLang/julia#65204) | yes | yes | yes | yes | yes | no |
+| type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.14.0-beta2 on, JuliaLang/julia#65204) | yes | yes | yes | yes | up to 1.14.0-beta1 | no |
 | `allocsize` on `julia.gc_alloc_bytes` (the type tag precedes the pointer it returns, JuliaLang/julia#65504) | yes | yes | yes | yes | yes | no |
 | extractions simplified (`InstSimplifyFolder`) | no | no | yes | yes | yes | yes |
 | task-local state addressed in pointers or bytes | pointers | pointers | bytes | bytes | bytes | bytes |

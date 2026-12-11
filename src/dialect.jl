@@ -224,7 +224,7 @@ struct Dialect
     gc_alloc_bytes_tag::Bool
     "Whether the runtime's small and big allocators set the type tag of the objects they
     allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` (Julia
-    1.15 and later; JuliaLang/julia#65204)."
+    1.14.0-beta2 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
     "Whether `julia.gc_alloc_bytes` and the runtime's typed allocator have an `allocsize`
     attribute (Julia 1.14 and older; from 1.15 on they have none, as the type tag precedes
@@ -409,6 +409,9 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
     fp16_rule = minor == v"1.10" ? :target_features :
                 minor == v"1.11" ? :target_features_bf16 : :attributes
 
+    # a change of Julia `first`'s minor version, also in the versions it was backported to
+    since(first, backports...) = has_change(julia, minor, first, backports...)
+
     return Dialect(;
         julia,
         minor,
@@ -456,7 +459,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_names = minor >= v"1.11",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
-        gc_alloc_sets_tag = minor >= v"1.15",
+        gc_alloc_sets_tag = since(v"1.15", v"1.14.0-beta2"),
         gc_alloc_allocsize = minor <= v"1.14",
         gc_extract_simplify = minor >= v"1.12",
         gc_ptls_gep = minor <= v"1.11" ? :pointer : :byte,

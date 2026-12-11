@@ -97,6 +97,8 @@ end
     @test !d10.gc_names && d11.gc_names && !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
+    @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag
+    @test Dialect(v"1.14.0-beta1") != Dialect(v"1.14.0-beta2")
     @test d14.gc_alloc_allocsize && !dm.gc_alloc_allocsize
     @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)

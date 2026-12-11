@@ -1939,8 +1939,8 @@ other_bundles(call::Instruction) =
     OperandBundle[b for b in call.operand_bundles if !(LLVM.tag(b) in JULIA_BUNDLES)]
 
 # An allocation of `size` bytes with the type tag `tag`, to replace the allocation `call`:
-# `julia.gc_alloc_bytes(ptls, size[, tag])`, and before Julia 1.15 a store of the tag to the
-# object's header (`EmitGCAllocBytes`). The builder must be at `call`.
+# `julia.gc_alloc_bytes(ptls, size[, tag])`, and before Julia 1.14.0-beta2 a store of the
+# tag to the object's header (`EmitGCAllocBytes`). The builder must be at `call`.
 function emit_gc_alloc_bytes!(p::LateLowerGCFrame, call::Instruction, @nospecialize(size::Value),
                               @nospecialize(tag::Value))
     builder = p.builder
@@ -2000,7 +2000,7 @@ function emit_gc_alloc_bytes!(p::LateLowerGCFrame, call::Instruction, @nospecial
         take_name!(new_call, call)
     end
 
-    # Julia 1.14 and older set the tag in IR. From 1.15 on, the allocator does: the store
+    # Julia 1.14.0-beta1 and older set the tag in IR. Later, the allocator does: the store
     # writes before the pointer the call returns, outside of what LLVM takes to be the
     # object, so LLVM may delete it when the object isn't captured.
     if !p.dialect.gc_alloc_sets_tag
@@ -2012,7 +2012,7 @@ function emit_gc_alloc_bytes!(p::LateLowerGCFrame, call::Instruction, @nospecial
 end
 
 # `julia.gc_alloc_obj(task, size, tag)` => `julia.gc_alloc_bytes(ptls, size[, tag])`, before
-# Julia 1.15 a store of the tag to the object's header, and the initialization of reference
+# Julia 1.14.0-beta2 a store of the tag to the object's header, and the initialization of reference
 # fields that the operand bundles ask for
 function lower_alloc_obj!(p::LateLowerGCFrame, call::Instruction, S)
     builder = p.builder
