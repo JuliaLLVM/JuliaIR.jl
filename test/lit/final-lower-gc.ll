@@ -13,8 +13,7 @@
 ; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%}%if julia-1.11 %{GCSTACK%}%if julia-1.12 %{GCSTACK%}%if julia-ge-1.13 %{USES%}
 ; RUN: opt -passes=FinalLowerGC -S %t/no-julia.ll | FileCheck %t/no-julia.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NONE%}
 ; RUN: %if julia-ge-1.13 %{ opt -passes=FinalLowerGC -S %t/gcstack-arg.ll | FileCheck %t/gcstack-arg.ll %}
-; RUN: %if julia-1.14 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,IMAGE,NORESET %}
-; RUN: %if julia-ge-1.15 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,LEVELS,RESET %}
+; RUN: %if julia-ge-1.14 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,%if dialect.gc_final_barrier=levels %{LEVELS%} %else %{IMAGE%},%if dialect.gc_alloc_reset_safe %{RESET%} %else %{NORESET%} %}
 ; RUN: opt -passes=FinalLowerGC -S %t/amdgcn.ll | FileCheck %t/amdgcn.ll
 ; RUN: opt -passes=FinalLowerGC -S %t/i686.ll | FileCheck %t/i686.ll
 ; RUN: opt -passes='function(LateLowerGCFrame,FinalLowerGC)' -S %t/overaligned.ll | FileCheck %t/overaligned.ll --check-prefixes=CHECK,%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}

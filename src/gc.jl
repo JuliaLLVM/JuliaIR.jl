@@ -8,7 +8,7 @@
 ## constants of Julia's runtime (the same on every target)
 
 # GC bits in an object's header word (`julia_internal.h`); GC_IN_IMAGE_REMSET since 1.13,
-# replaced by GC_PERM and GC_PERM_NOT_REMSET in 1.15
+# replaced by GC_PERM and GC_PERM_NOT_REMSET in 1.14.0-beta2
 const GC_MARKED = 1
 const GC_OLD_MARKED = 3
 const GC_IN_IMAGE = 4
