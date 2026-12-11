@@ -185,6 +185,18 @@ end
                        "%0, ptr %7" => "null, ptr %7")
         @test canonical_slot_addresses(replace.(local_, old => new)) != canonical
     end
+    # a missing store, and a store moved across a call
+    @test canonical_slot_addresses(filter(!=("  store ptr addrspace(10) %0, ptr %8, align 8"),
+                                          local_)) != canonical
+    moved = copy(local_)
+    moved[5:7] = moved[[7, 5, 6]]
+    @test startswith(moved[5], "  call void @g")
+    @test canonical_slot_addresses(moved) != canonical
+    # unnamed types and quoted names can look like local values: such a module is left as is
+    typed = ["%3 = type { ptr }"; local_]
+    @test canonical_slot_addresses(typed) == typed
+    quoted = replace.(local_, "@g(" => "@\"%3\"(")
+    @test canonical_slot_addresses(quoted) == quoted
     plain = ["define void @h() {", "  ret void", "}"]
     @test canonical_slot_addresses(plain) == plain
 

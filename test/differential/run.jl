@@ -638,10 +638,17 @@ CANONICALIZATIONS["frame slots"] = canonical_frame_slots
 # location. The values and blocks of the function are then numbered in the order of their
 # definitions. This applies to the frame as LateLowerGCFrame leaves it
 # (`julia.new_gc_frame`, `julia.get_gc_frame_slot`) and as FinalLowerGC lowers it (an
-# alloca of pointers, GEPs into it). Must run before "frame slots", which tells the slots
-# of allocas by their single fetch.
+# alloca of pointers, GEPs into it). Each rewrite keeps the function's meaning (it moves
+# pure address computations, and reorders null stores to distinct slots), so it can only
+# hide where an address is computed, and the order and debug locations of a run of
+# resets, also in an alloca
+# of pointers that isn't a frame. A module with unnamed types (`%0 = type ...`) or quoted
+# names that look like local values (`@"%3"`) is left as is, as the renumbering would
+# rename those too. Must run before "frame slots", which tells the slots of allocas by
+# their single fetch.
 function canonical_slot_addresses(lines)
     out = String.(lines)
+    any(l -> occursin(r"^%\d+ = type |\"%\d", l), out) && return out
     frame_res = (r"^  (%\d+) = call (?:align \d+ )?ptr @julia\.new_gc_frame\(i32 \d+\)$",
                  r"^  (%\d+) = alloca (?:ptr, i32 \d+|\[\d+ x ptr\]), align \d+$")
     fetch_res = (r"^  (%\d+) = (call ptr @julia\.get_gc_frame_slot\(ptr (%\d+), i32 (\d+)\)(?:, !dbg !\d+)?)$",
