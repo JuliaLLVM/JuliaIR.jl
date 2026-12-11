@@ -226,6 +226,10 @@ end
                                (NTuple{4,VecElement{Float32}}, "e-f32:64-v128:128"))
                 @test isempty(JuliaIR.check_layout(V, LLVM.DataLayout(dlstr)))
             end
+            # but have the width of their type
+            V = NTuple{1,VecElement{Core.LLVMPtr{UInt8,3}}}
+            @test any(d -> d.path == "$V.1" && d.property === :size && d.llvm == 4,
+                      JuliaIR.check_layout(V, LLVM.DataLayout("e-p3:32:32-v32:64")))
             if isdefined(Core, :GenericMemoryRef)
                 dl32 = LLVM.DataLayout("e-p:32:32-p10:64:64")
                 divs = JuliaIR.check_layout(MemoryRef{Int}, dl32)
