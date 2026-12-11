@@ -198,7 +198,7 @@ if !Sys.iswindows()
             while [ $# -gt 0 ]; do
                 case "$1" in
                     -o) out=$2; shift;;
-                    -o*) out=${1#-o};;
+                    -o=*) out=${1#-o=};;
                     -) output="reference read $(cat)";;
                 esac
                 shift
@@ -222,7 +222,7 @@ if !Sys.iswindows()
         run(`$opt -passes=x -S in.ll -o $file`)
         @test readchomp(file) == "re-printed: reference output"
         rm(file)
-        run(`$opt -passes=x -S in.ll -o$file`)
+        run(`$opt -passes=x -S in.ll -o=$file`)
         @test readchomp(file) == "re-printed: reference output"
         # an output file whose name looks like an option
         cd(dir) do

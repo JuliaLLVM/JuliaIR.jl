@@ -539,10 +539,9 @@ function reprint_tools(bindir::String, newer_opt::String,
         args=("\$@")
         for ((i = 0; i < \${#args[@]}; i++)); do
             case "\${args[i]}" in
-                -S) text=1;;
-                -o) i=\$((i + 1)); out=\${args[i]};;
-                -opaque-pointers*) ;;
-                -o*) out=\${args[i]#-o};;
+                -S|--S) text=1;;
+                -o|--o) i=\$((i + 1)); out=\${args[i]};;
+                -o=*|--o=*) out=\${args[i]#*=};;
             esac
         done
         [ \$text = 1 ] && [ "\$out" != /dev/null ] || exec "\$reference" "\$@"
