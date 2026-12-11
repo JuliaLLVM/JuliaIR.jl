@@ -923,12 +923,11 @@ function split_on_stack!(opt::AllocOpt, orig::Instruction)
                 slot_gep(slot, offset, val.value_type)
             end
             user.operands[use.operand_index] = newptr
-            # heap to stack: the access does not need to be atomic anymore. LLVM's
-            # `lowerAtomicRMWInst` and `lowerAtomicCmpXchgInst`, which the C++ pass uses,
-            # emit plain accesses, so a volatile one becomes ordinary like a split load or
-            # store; `lower_atomic!` would keep it volatile.
-            user.volatile = false
-            LLVM.lower_atomic!(user)
+            # heap to stack: the access does not need to be atomic anymore. Like the C++
+            # pass, use LLVM's `lowerAtomicRMWInst` and `lowerAtomicCmpXchgInst`, which emit
+            # plain accesses with the ABI alignment of the type and, in `strictfp` functions,
+            # constrained floating-point operations.
+            LLVM.lower_atomic!(user; use_llvm=true)
         elseif user isa CallInst
             callee = user.called_operand
             if callee isa LLVM.Function && LLVM.isintrinsic(callee)
