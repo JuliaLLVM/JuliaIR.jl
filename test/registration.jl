@@ -187,6 +187,16 @@ test_ir = """
               [(; offset=-8, addr=UInt(0x10), name="ab"),
                (; offset=nothing, addr=UInt(0x10), name="")]
         @test calls[1][2].extra.name isa String
+        # the options are of their declared types whatever their values, from keyword
+        # arguments or the pipeline, so that a pass is compiled once for all of them
+        @dispose pb=PassBuilder() begin
+            LLVM.register!(pb, JuliaIR.custom_pass(typed_pass))
+            add!(pb, "jl-test-typed<offset=-8>,jl-test-typed")
+            run!(pb, mod)
+        end
+        @test allequal(typeof(c[2].extra) for c in calls)
+        @test typeof(calls[1][2].extra) ==
+              @NamedTuple{offset::Union{Nothing,Int}, addr::Union{Nothing,UInt}, name::String}
         @test_throws ArgumentError("option addr of pass jl-test-typed must be an address or `nothing`") JuliaIR.custom_pass(typed_pass; addr=-1)
         @test_throws ArgumentError("option offset of pass jl-test-typed must be an integer or `nothing`") JuliaIR.custom_pass(typed_pass; offset="x")
         @test_throws ArgumentError("option offset of pass jl-test-typed must be an integer or `nothing`") JuliaIR.custom_pass(typed_pass; offset=typemax(UInt))

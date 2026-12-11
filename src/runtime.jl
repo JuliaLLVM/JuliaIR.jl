@@ -147,15 +147,18 @@ With `PassOptions`, the facts given explicitly come from the pass's options (see
 [`JuliaIR.runtime_options`](@ref)).
 """
 function runtime_layout(dialect::Dialect, mod::LLVM.Module; facts...)
-    given = map(collect(pairs(facts))) do (k, v)
+    # (of a fixed type, rather than of the facts' values, which differ between pipelines)
+    given = Pair{Symbol,Any}[]
+    for (k, v) in pairs(facts)
         haskey(RUNTIME_FACTS, k) || throw(ArgumentError("unknown runtime fact $k"))
-        k => convert_option(fact_option(k), v, "the runtime fact $k")
+        push!(given, k => convert_option(fact_option(k), v, "the runtime fact $k"))
     end
     return RuntimeFacts(dialect, (; given...))
 end
 
 function runtime_layout(opts::PassOptions, mod::LLVM.Module)
-    facts = NamedTuple(k => v for (k, v) in pairs(opts.extra) if haskey(RUNTIME_FACTS, k))
+    # (with the types of the options, as declared, rather than of their values)
+    facts = opts.extra[filter(k -> haskey(RUNTIME_FACTS, k), keys(opts.extra))]
     return runtime_layout(opts.dialect, mod; facts...)
 end
 

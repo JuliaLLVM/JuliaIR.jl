@@ -82,8 +82,9 @@ than of the Julia version: the offset depends on where the runtime library was l
 (-1 where code can't read the thread-local variable directly, as on macOS and Windows),
 and the getter and key are addresses in the process. Code that embeds them, like
 [LowerPTLS](lower_ptls.md)'s JIT mode, only works in the process that compiled it. Like
-every fact, they are read when a pass first needs them, never while the package is
-precompiled.
+every fact, they are read when a pass first needs them, and never stored in the
+precompiled package (the precompilation workload reads some, and forgets them before the
+package image is written).
 
 ## The JIT's target
 
