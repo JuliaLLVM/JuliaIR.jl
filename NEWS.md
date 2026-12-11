@@ -8,6 +8,11 @@
   `convert(LLVMType, T; allow_boxed)`, `LLVM.Interop.isboxed` and
   `LLVM.Interop.isghosttype`. `JuliaIR.check_layout` and the calling-convention queries
   (`deserves_argbox` and friends) remain.
+- Breaking: `jlopt` no longer runs Julia's C++ passes: its `-map-julia-passes` option and
+  the `JULIAIR_MAP_PASSES` environment variable are removed, and Julia's pass names and
+  pipelines always run the ports. To run Julia's own passes, use LLVM's `opt` with
+  `--load-pass-plugin=libjulia-codegen`. Running the C++ passes in-process
+  (`Pass(...; ports=false)`, `register!` and `CPP_PASSES`) remains.
 
 ## v0.1.4
 
