@@ -7,7 +7,7 @@
             ; REQUIRES: julia-ge-1.12
             ; RUN: %if julia-1.13 %{ opt -passes=jl-remove-ni -S %s %}
             ; RUN: %if julia-1.31 || julia-ge-1.1 %{ opt -passes=jl-remove-ni -S %s %}
-            ; RUN: opt -map-julia-passes=0 --load-pass-plugin=libjulia-codegen%shlibext -S %s
+            ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -S %s
             ; REQUIRES: julia-llvm
             ; RUN: %if dialect.gc_alloc_sets_tag && !dialect.gc_alloc_set_tag %{ opt -S %s %}
             ; RUN: %if dialect.gc_final_barrier=levels || dialect.gc_final_barrier=level %{ opt -S %s %}

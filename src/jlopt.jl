@@ -115,7 +115,6 @@ Base.@kwdef mutable struct JloptOptions
     triple::Union{Nothing,String} = nothing
     cpu::Union{Nothing,String} = nothing
     features::Union{Nothing,String} = nothing
-    map_passes::Bool = true
     llvm_options::Vector{String} = String[]
 end
 
@@ -138,8 +137,6 @@ const JLOPT_USAGE = """
                                 with its features); also the target that CPUFeatures
                                 (jl-cpu-features) folds for (which, unlike Julia's C++
                                 pass by name in opt, then uses them)
-      -map-julia-passes=0       don't replace Julia's C++ passes and pipeline by the ports
-                                (default: \$JULIAIR_MAP_PASSES, or 1)
       -verify-memoryssa, -print-before=PASS, -print-after=PASS, -print-before-all,
       -print-after-all, -print-module-scope, -force-vector-width=N
                                 LLVM options, set for the whole process
@@ -157,7 +154,6 @@ const JLOPT_USAGE = """
 
 function parse_jlopt_args(args::Vector{String})
     opts = JloptOptions()
-    opts.map_passes = get(ENV, "JULIAIR_MAP_PASSES", "1") != "0"
     i = 1
     # the next argument, as the value of option `arg`
     function value!(arg)
@@ -186,8 +182,6 @@ function parse_jlopt_args(args::Vector{String})
         elseif (m = match(r"^--?mattr=(.*)$", arg)) !== nothing
             # (a list, which repeated options extend)
             opts.features = join(filter(!isempty, [something(opts.features, ""), m[1]]), ",")
-        elseif (m = match(r"^--?map-julia-passes=([01])$", arg)) !== nothing
-            opts.map_passes = m[1] == "1"
         elseif occursin(LLVM_OPTIONS, arg)
             push!(opts.llvm_options, "-" * lstrip(arg, '-'))
         elseif (m = match(r"^--?enable-new-pm=([01])$", arg)) !== nothing
@@ -225,12 +219,26 @@ function parse_jlopt_args(args::Vector{String})
     return opts
 end
 
-# parse the input like `opt` does, which names the module after the input file
-function parse_input(data::Vector{UInt8}, name::String)
+# Parse the input like `opt` does, which names the module after the input file. A
+# `datalayout` is that of a module without one, which the text parser needs to know
+# before it parses the module: it gives a load, store or alloca without an alignment that
+# of the data layout. (Bitcode has the alignments of all of them.)
+function parse_input(data::Vector{UInt8}, name::String;
+                     datalayout::Union{Nothing,String}=nothing)
     bitcode = length(data) >= 4 && (data[1:4] == b"BC\xc0\xde" || data[1:4] == b"\xde\xc0\x17\x0b")
     try
-        return bitcode ? parse(LLVM.Module, data; name) :
-                         parse(LLVM.Module, String(copy(data)); name)
+        if bitcode
+            mod = parse(LLVM.Module, data; name)
+            datalayout === nothing || (mod.datalayout = datalayout)
+            return mod
+        end
+        text = String(copy(data))
+        if datalayout !== nothing
+            # (an empty layout in the input is none, but would override one in front)
+            empty = r"^[ \t]*target[ \t]+datalayout[ \t]*=[ \t]*\"\"[ \t]*(;.*)?\r?$"m
+            text = "target datalayout = \"$datalayout\"\n" * replace(text, empty => "")
+        end
+        return parse(LLVM.Module, text; name)
     catch err
         err isa LLVMException || rethrow()
         # the text parser's errors start with the file name already
@@ -252,7 +260,7 @@ function jlopt(args::Vector{String}; @nospecialize(stdin::IO=stdin),
     # code compiled by the precompilation workload serves them all)
     opts = parse_jlopt_args(args)
     opts.pipeline === nothing && throw(JloptError("no pipeline given; use -passes=..."))
-    pipeline = opts.map_passes ? port_pipeline(opts.pipeline) : opts.pipeline
+    pipeline = port_pipeline(opts.pipeline)
 
     input = something(opts.input, "-")
     data = if input == "-"
@@ -299,22 +307,36 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
     # writing it, and print that code's IR.
     Base.Experimental.@force_compile
     @dispose ctx=Context(; opaque_pointers=true) begin
+        # (like opt, an empty `-mtriple` keeps the module's triple)
+        triple = isempty(something(opts.triple, "")) ? nothing : LLVM.normalize(opts.triple)
         mod = parse_input(data, name)
         try
-            opts.triple === nothing || (mod.triple = opts.triple)
-            # like opt, refuse broken input, and verify the output
-            verify(mod)
+            triple === nothing || (mod.triple = triple)
             cpu, features = resolve_cpu(opts.cpu, opts.features)
             tm = target_machine(mod; cpu=something(cpu, ""),
                                 features=something(features, ""))
-            # like opt, also without a target machine (when LLVM lacks the module's
-            # target), as long as the triple has an architecture
-            LLVM.Triple(mod.triple).arch === :unknown ||
-                set_function_attributes!(mod, something(cpu, ""), something(features, ""))
-            # the target that CPUFeatures folds for, if given (of one type either way)
-            cpu_target = @NamedTuple{target_cpu::Union{Nothing,String},
-                                     target_features::Union{Nothing,String}}((cpu, features))
             try
+                # Like opt (LLVM 18 and later), give a module without a data layout that of
+                # the target machine of its triple. opt gives it to the parser, which uses
+                # it for instructions without an alignment: parse the input again with it.
+                if tm !== nothing && LLVM.version() >= v"18" &&
+                   isempty(string(mod.datalayout))
+                    reparsed = parse_input(data, name; datalayout=DataLayout(string, tm))
+                    dispose(mod)
+                    mod = reparsed
+                    triple === nothing || (mod.triple = triple)
+                end
+                # like opt, refuse broken input (given its data layout), and verify the
+                # output below
+                verify(mod)
+                # like opt, also without a target machine (when LLVM lacks the module's
+                # target), as long as the triple has an architecture
+                LLVM.Triple(mod.triple).arch === :unknown ||
+                    set_function_attributes!(mod, something(cpu, ""),
+                                             something(features, ""))
+                # the target that CPUFeatures folds for, if given (of one type either way)
+                cpu_target = @NamedTuple{target_cpu::Union{Nothing,String},
+                                         target_features::Union{Nothing,String}}((cpu, features))
                 @dispose pb=PassBuilder() begin
                     register!(pb; ports=true,
                               options=Dict{String,NamedTuple}(CPU_FEATURES.name => cpu_target))

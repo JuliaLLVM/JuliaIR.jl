@@ -93,8 +93,9 @@ systems such as NFS don't guarantee this.
 pointers, runs a pipeline that may contain this package's passes, and writes the result.
 The names of Julia's C++ passes that this package ports (e.g. `AllocOpt`) are mapped to
 the ports, other names are left to LLVM (including, when running on Julia's own LLVM,
-Julia's C++ passes). `jlopt --help` lists its options. `JULIAIR_MAP_PASSES=0` disables
-the mapping.
+Julia's C++ passes). `jlopt --help` lists its options. To run Julia's C++ passes under
+their own names, use LLVM's `opt` with Julia's code generator library as a pass plugin, as
+the reference check of the upstream harness (below) does.
 
 To use it outside the test suite, run it with a project that provides JuliaIR, e.g.
 `julia --project=test bin/jlopt -passes=jl-remove-ni -S input.ll` (Julia 1.12 and later,
@@ -161,8 +162,8 @@ Every file in the checkout must be in the manifest, as one of:
   pipeline, rebuilt from the ports, in `jlopt` instead of in Julia's JIT. The copy must
   run a port.
 
-RUN lines that use typed pointers (`--opaque-pointers=0`) are always skipped; legacy pass
-manager lines with opaque pointers (Julia 1.10) are translated.
+With the ports, RUN lines that use typed pointers (`--opaque-pointers=0`) are skipped, and
+legacy pass manager lines with opaque pointers (Julia 1.10) are translated.
 
 ```
 git clone --filter=blob:none --no-checkout https://github.com/JuliaLang/julia julia-src
@@ -187,8 +188,14 @@ bundled LLVM; selecting another library changes the LLVM version, not the dialec
 `julia --project=test -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'`.
 
 `--reference` runs every fixture that does not test the code generator with Julia's own passes
-instead of the ports. It checks `jlopt` and the harness against upstream's expectations,
-independently of the ports.
+instead of the ports, the way Julia's own tests run them: LLVM's `opt` from
+`LLVM_utils_unified_jll` (built for the major version of Julia's LLVM, and running on
+Julia's LLVM library) loads Julia's code generator library (`libjulia-codegen`) as a pass
+plugin, and every RUN line runs as written, typed pointers and the legacy pass manager
+included. It checks the harness and the pin against upstream's expectations, independently
+of the ports and of `jlopt`. A fixture's `cpp` entry in the manifest excludes it. Julia
+runs these tests on Linux only; loading the plugin is not known to work elsewhere, so the
+package tests check this mode on Linux only.
 
 When updating a release pin, change its `commit`, `julia` and `llvm` fields, then account
 for new or changed fixtures. CI reads these fields directly. A minor version's first
@@ -303,9 +310,13 @@ Before selecting standalone LLVM, run:
 julia --project=test test/upstream/run.jl julia-src --reference-llvm /path/to/newer/opt
 ```
 
-This runs Julia's C++ passes on their bundled LLVM, then reprints their output with the
-newer `opt` and checks it with the adjacent `FileCheck`. Only the LLVM compatibility
-patches apply, so a port-specific bug cannot justify changing an upstream expectation.
+This runs Julia's C++ passes on their bundled LLVM, as `--reference` does, then reprints
+their output with the newer `opt` and checks it with the adjacent `FileCheck`. A newer
+LLVM can't print typed pointers, so RUN lines with `--opaque-pointers=0` are skipped (as
+the ports skip them, no compatibility patch applies to them), and so are fixtures with a
+`reprint` entry in the manifest, whose checks expect typed pointers without such a flag.
+Only the LLVM compatibility patches apply, so a port-specific bug cannot justify changing
+an upstream expectation.
 The `compatibility` job runs this check for every Julia version before testing the ports.
 
 Bitcode passes through unchanged for the newer LLVM to read. Stderr diagnostics are

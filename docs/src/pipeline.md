@@ -16,9 +16,8 @@ JuliaIR.build_pipeline!(pb; level=2)             # add it to a PassBuilder
 JuliaIR.pipeline(; level=2, ports=false)         # with Julia's C++ passes
 ```
 
-`jlopt` replaces `julia` and `julia<...>` elements of its pipeline by the rebuilt pipeline
-(unless `-map-julia-passes=0`), so the upstream fixtures that run Julia's pipeline test
-the ports.
+`jlopt` replaces `julia` and `julia<...>` elements of its pipeline by the rebuilt pipeline,
+so the upstream fixtures that run Julia's pipeline test the ports.
 
 ## Options
 

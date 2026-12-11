@@ -57,8 +57,12 @@ end
 
     st, _, pipelines = classify_run(run("opt --load-pass-plugin=libjulia-codegen%shlibext -passes='module(RemoveNI,FinalLowerGC,JuliaMultiVersioning)' -S %s | FileCheck %s"))
     @test st == :run && pipelines == ["module(jl-remove-ni,jl-final-lower-gc,jl-multiversioning)"]
-    _, _, pipelines = classify_run(run("opt -passes=RemoveNI -S %s"); map_passes=false)
-    @test pipelines == ["RemoveNI"]
+    # the C++ reference check runs every line with LLVM's opt, but can't re-print typed
+    # pointers for a newer LLVM
+    typed = run("opt --opaque-pointers=0 --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s")
+    @test UpstreamHarness.classify_reference_run(typed) == (:run, "", String[])
+    @test UpstreamHarness.classify_reference_run(typed; reprint=true)[1] == :skip
+    @test UpstreamHarness.classify_reference_run(run("opt -frobnicate -S %s"); reprint=true)[1] == :run
 
     # legacy pass manager, with opaque pointers
     _, _, pipelines = classify_run(run("opt -enable-new-pm=0 --opaque-pointers=1 -load libjulia-codegen%shlibext -RemoveNI -AllocOpt -S %s"))
@@ -183,18 +187,19 @@ end
 if !Sys.iswindows()
 @testset "re-printing" begin
     mktempdir() do dir
-        # the C++ reference check's opt runs jlopt, here a stand-in, and re-prints its textual
-        # output with the other opt (here, one that marks what it re-printed)
-        write(joinpath(dir, "jlopt"), raw"""
+        # the C++ reference check's opt runs the reference opt, here a stand-in, and
+        # re-prints its textual output with the other opt (here, one that marks what it
+        # re-printed)
+        write(joinpath(dir, "reference-opt"), raw"""
             #!/bin/bash
             [ "$1" = crash ] && kill -ABRT $$
             [ "$1" = fail ] && { echo "partial output"; exit 3; }
-            out=-; output="jlopt output"
+            out=-; output="reference output"
             while [ $# -gt 0 ]; do
                 case "$1" in
                     -o) out=$2; shift;;
-                    -o*) out=${1#-o};;
-                    -) output="jlopt read $(cat)";;
+                    -o=*) out=${1#-o=};;
+                    -) output="reference read $(cat)";;
                 esac
                 shift
             done
@@ -205,27 +210,27 @@ if !Sys.iswindows()
             in=$2; out=$4
             if [ "$out" = - ]; then echo "re-printed: $(cat "$in")"; else echo "re-printed: $(cat -- "$in")" > "$out.new"; mv -- "$out.new" "$out"; fi
             """)
-        chmod(joinpath(dir, "jlopt"), 0o755)
+        chmod(joinpath(dir, "reference-opt"), 0o755)
         chmod(joinpath(dir, "newer-opt"), 0o755)
-        reprint_tools(dir, joinpath(dir, "newer-opt"))
+        reprint_tools(dir, joinpath(dir, "newer-opt"), joinpath(dir, "reference-opt"))
         opt = joinpath(dir, "opt")
-        @test readchomp(`$opt -passes=x -S in.ll`) == "re-printed: jlopt output"
-        @test readchomp(`$opt -passes=x -S in.ll -o -`) == "re-printed: jlopt output"
+        @test readchomp(`$opt -passes=x -S in.ll`) == "re-printed: reference output"
+        @test readchomp(`$opt -passes=x -S in.ll -o -`) == "re-printed: reference output"
         @test readchomp(pipeline(`$opt -passes=x -S -`; stdin=IOBuffer("input"))) ==
-              "re-printed: jlopt read input"
+              "re-printed: reference read input"
         file = joinpath(dir, "out.ll")
         run(`$opt -passes=x -S in.ll -o $file`)
-        @test readchomp(file) == "re-printed: jlopt output"
+        @test readchomp(file) == "re-printed: reference output"
         rm(file)
-        run(`$opt -passes=x -S in.ll -o$file`)
-        @test readchomp(file) == "re-printed: jlopt output"
+        run(`$opt -passes=x -S in.ll -o=$file`)
+        @test readchomp(file) == "re-printed: reference output"
         # an output file whose name looks like an option
         cd(dir) do
             run(`$opt -passes=x -S in.ll -o -out.ll`)
-            @test readchomp("-out.ll") == "re-printed: jlopt output"
+            @test readchomp("-out.ll") == "re-printed: reference output"
         end
         # bitcode, and output that is thrown away, aren't re-printed
-        @test readchomp(`$opt -passes=x in.ll`) == "jlopt output"
+        @test readchomp(`$opt -passes=x in.ll`) == "reference output"
         @test readchomp(`$opt -passes=x -S in.ll -o /dev/null`) == ""
         # a failure, and a crash, are passed on
         out = IOBuffer()
@@ -310,31 +315,38 @@ mktempdir() do dir
     mkpath(joinpath(src, "test", "testhelpers"))
     write(joinpath(src, "test", "testhelpers", "README"), "")
 
-    # runs the port, and skips the typed variant (whose checks would fail)
+    # passes with the port and with Julia's pass
     write(joinpath(passes, "good.ll"), """
+        ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
+        target datalayout = "e-i64:64-ni:10:11:12:13"
+        ; CHECK: target datalayout = "e-i64:64"
+        """)
+    # the ports skip the typed variant (whose checks would fail)
+    write(joinpath(passes, "typed.ll"), """
         ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
         ; RUN: opt --opaque-pointers=0 --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s --check-prefix=TYPED
         target datalayout = "e-i64:64-ni:10:11:12:13"
         ; CHECK: target datalayout = "e-i64:64"
         ; TYPED: this never matches
         """)
-    # passes, but its second RUN line runs Julia's pass instead of the port
-    write(joinpath(passes, "cpp.ll"), """
-        ; RUN: opt -passes=RemoveNI -S %s | FileCheck %s
-        ; RUN: opt -map-julia-passes=0 -passes=RemoveNI -S %s | FileCheck %s
+    # passes, but its second RUN line records the port's run in another ledger than the
+    # harness's
+    write(joinpath(passes, "hidden.ll"), """
+        ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
+        ; RUN: env JULIAIR_LEDGER=%t.elsewhere opt --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
         target datalayout = "e-i64:64-ni:10:11:12:13"
         ; CHECK: target datalayout = "e-i64:64"
         """)
     # fails as is: needs an override
     needs_override = """
-        ; RUN: opt -passes=RemoveNI -S %s | FileCheck %s
+        ; RUN: opt --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
         target datalayout = "e-i64:64-ni:10:11:12:13"
         ; CHECK: target datalayout = "e-i64:64-ni:10:11:12:13"
         """
     write(joinpath(passes, "override.ll"), needs_override)
-    # runs the port even when the harness asks for Julia's passes
-    write(joinpath(passes, "forced.ll"), """
-        ; RUN: opt -map-julia-passes=1 -passes=RemoveNI -S %s | FileCheck %s
+    # names the port, which only jlopt knows: fails when the harness asks for Julia's passes
+    write(joinpath(passes, "ported.ll"), """
+        ; RUN: opt -passes=jl-remove-ni -S %s | FileCheck %s
         target datalayout = "e-i64:64-ni:10:11:12:13"
         ; CHECK: target datalayout = "e-i64:64"
         """)
@@ -358,7 +370,7 @@ mktempdir() do dir
     write(stale_patch, """
         --- a/good.ll
         +++ b/good.ll
-        @@ -3,1 +3,1 @@
+        @@ -2,1 +2,1 @@
         -target datalayout = "e-i64:64-ni:10:11:12:13"
         +target datalayout = "e-i64:64-ni:10:11:12:13"
         """)
@@ -390,10 +402,16 @@ mktempdir() do dir
             status = "exclude"
             reason = "not ported"
 
-            [fixtures."forced.ll"]
+            [fixtures."ported.ll"]
             kind = "cpu"
             status = "exclude"
             reason = "for --reference"
+
+            [fixtures."typed.ll"]
+            kind = "port"
+            ports = ["RemoveNI"]
+            status = "run"
+            cpp = "its typed RUN line fails"
 
             $fixtures
             """)
@@ -405,8 +423,8 @@ mktempdir() do dir
         ports = ["RemoveNI"]
         status = "run"
         """
-    cpp = """
-        [fixtures."cpp.ll"]
+    hidden = """
+        [fixtures."hidden.ll"]
         kind = "port"
         ports = ["RemoveNI"]
         status = "run"
@@ -419,8 +437,8 @@ mktempdir() do dir
         patch = "override.ll.patch"
         reason = "test"
         """
-    excluded_cpp = """
-        [fixtures."cpp.ll"]
+    excluded_hidden = """
+        [fixtures."hidden.ll"]
         kind = "cpu"
         status = "exclude"
         reason = "test"
@@ -439,77 +457,87 @@ mktempdir() do dir
     standalone_harness(manifest, args...) = harness(manifest, args...; standalone=true)
 
     # the fixtures pass, the typed RUN line is skipped, and the override is needed
-    code, out = harness(write_manifest(good * override * excluded_cpp))
+    code, out = harness(write_manifest(good * override * excluded_hidden))
     @test code == 0
-    @test occursin("2 of 2 fixtures passed", out)
+    @test occursin("3 of 3 fixtures passed", out)
     @test occursin("not run: excluded.ll: not ported", out)
 
-    # Julia's C++ passes, as the counterpart of the ports, only exist in Julia's LLVM
-    if julia_llvm_in_use()
-        # proof that the port ran
-        code, out = harness(write_manifest(good * cpp * override))
-        @test code == 1
-        @test occursin("cpp.ll: the ledger shows no run of jl-remove-ni for RUN line 2", out)
-        @test !occursin("RUN line 1 ", out)
+    # proof that the port ran
+    code, out = harness(write_manifest(good * hidden * override))
+    @test code == 1
+    @test occursin("hidden.ll: the ledger shows no run of jl-remove-ni for RUN line 2", out)
+    @test !occursin("RUN line 1 ", out)
 
-        # ledgers of a previous run in the same work directory don't count
-        workdir = joinpath(dir, "work")
-        code, _ = harness(write_manifest(good * override * excluded_cpp), "--workdir", workdir)
-        @test code == 0
-        code, out = harness(write_manifest(good * cpp * override), "--workdir", workdir)
-        @test code == 1
-        @test occursin("cpp.ll: the ledger shows no run of jl-remove-ni for RUN line 2", out)
+    # ledgers of a previous run in the same work directory don't count
+    workdir = joinpath(dir, "work")
+    code, _ = harness(write_manifest(good * override * excluded_hidden), "--workdir", workdir)
+    @test code == 0
+    code, out = harness(write_manifest(good * hidden * override), "--workdir", workdir)
+    @test code == 1
+    @test occursin("hidden.ll: the ledger shows no run of jl-remove-ni for RUN line 2", out)
+    # nor do its fixtures, which lit would run too
+    code, _ = harness(write_manifest(good * override * excluded_hidden), "--workdir", workdir)
+    @test code == 0
+    @test !isfile(joinpath(workdir, "suite", "llvmpasses", "hidden.ll"))
 
-        # with Julia's passes, the ports must not run
-        code, out = harness(write_manifest(good * cpp * override), "--reference", "--filter", "cpp|good")
+    # The C++ reference check: Julia's passes only exist in Julia's LLVM, and run like in
+    # Julia's own tests, with LLVM's opt loading Julia's code generator library as a pass
+    # plugin. Julia runs those tests on Linux only, and loading the plugin is not known to
+    # work elsewhere.
+    if julia_llvm_in_use() && Sys.islinux()
+        code, out = harness(write_manifest(good * hidden * override), "--reference", "--filter", "hidden|good|typed")
         @test code == 0
         @test occursin("2 of 2 fixtures passed", out)
+        @test occursin("not run: typed.ll: not run with Julia's passes: its typed RUN line fails", out)
         # the overrides describe the ports: Julia's passes run the pristine fixtures
-        code, out = harness(write_manifest(good * cpp * override), "--reference", "--filter", "override")
+        code, out = harness(write_manifest(good * hidden * override), "--reference", "--filter", "override")
         @test code == 1
         @test occursin("override.ll: FAIL", out)
-        code, out = harness(write_manifest(good * cpp * override), "--reference", "--filter", "forced")
+        # LLVM's opt runs, which doesn't know the ports, also when a work directory of the
+        # ports is reused
+        code, out = harness(write_manifest(good * hidden * override), "--reference", "--filter", "ported",
+                            "--workdir", workdir)
         @test code == 1
-        @test occursin("forced.ll: ports ran although Julia's passes were requested", out)
+        @test occursin("ported.ll: FAIL", out)
     end
 
     # a stale override
     stale = replace(override, "override.ll.patch" => "stale.ll.patch", "override.ll\"]" => "good.ll\"]")
-    code, out = harness(write_manifest(stale * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_cpp))
+    code, out = harness(write_manifest(stale * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_hidden))
     @test code == 1
     @test occursin("good.ll: the override is stale", out)
 
     # a derived copy tests a port, so the pristine fixture may pass too; it must run a port
     derived = replace(stale, "status = \"override\"" => "status = \"derived\"")
-    code, out = harness(write_manifest(derived * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_cpp))
+    code, out = harness(write_manifest(derived * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_hidden))
     @test code == 0
-    @test occursin("1 of 1 fixtures passed", out)
+    @test occursin("2 of 2 fixtures passed", out)
     noport = replace(derived, "stale.ll.patch" => "noport.ll.patch")
-    @test_throws "good.ll: the derived copy runs no port" harness(write_manifest(noport * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_cpp))
+    @test_throws "good.ll: the derived copy runs no port" harness(write_manifest(noport * replace(override, "status = \"override\"" => "status = \"exclude\"") * excluded_hidden))
 
     # every fixture must be in the manifest
-    @test_throws "override.ll is not in the manifest" harness(write_manifest(good * excluded_cpp))
+    @test_throws "override.ll is not in the manifest" harness(write_manifest(good * excluded_hidden))
 
     # a skip for a port that exists is stale
     stale_skip = replace(good, "status = \"run\"" => "status = \"skip\"\nmissing = [\"RemoveNI\"]")
-    @test_throws "which exist now" harness(write_manifest(stale_skip * override * excluded_cpp))
+    @test_throws "which exist now" harness(write_manifest(stale_skip * override * excluded_hidden))
 
     # fixtures of ports that don't exist cannot run
     no_port = replace(good, "[\"RemoveNI\"]" => "[\"RemoveNI\", \"NoSuchPass\"]")
-    @test_throws "the ports of NoSuchPass do not exist" harness(write_manifest(no_port * override * excluded_cpp))
+    @test_throws "the ports of NoSuchPass do not exist" harness(write_manifest(no_port * override * excluded_hidden))
 
     # the checkout must be at the pinned commit, with its fixtures unchanged
-    @test_throws "but the fixtures of Julia $VERSION are those of $("0"^40)" harness(write_manifest(good * override * excluded_cpp; commit="0"^40))
+    @test_throws "but the fixtures of Julia $VERSION are those of $("0"^40)" harness(write_manifest(good * override * excluded_hidden; commit="0"^40))
     mv(joinpath(passes, "good.ll"), joinpath(dir, "good.ll"))
-    @test_throws "differ from commit" harness(write_manifest(good * override * excluded_cpp))
+    @test_throws "differ from commit" harness(write_manifest(good * override * excluded_hidden))
     mv(joinpath(dir, "good.ll"), joinpath(passes, "good.ll"))
     write(joinpath(passes, "new.ll"), "")
-    @test_throws "differ from commit" harness(write_manifest(good * override * excluded_cpp))
+    @test_throws "differ from commit" harness(write_manifest(good * override * excluded_hidden))
     rm(joinpath(passes, "new.ll"))
 
     # a pin without a commit (a prerelease's) takes the commit the running Julia was
     # built from
-    dev = UpstreamHarness.load_manifest(write_manifest(good * override * excluded_cpp))
+    dev = UpstreamHarness.load_manifest(write_manifest(good * override * excluded_hidden))
     delete!(dev["pins"][minor], "commit")
     check_pin(running_commit) = UpstreamHarness.check_pin(dev, src, minor; running_commit)
     if isempty(VERSION.prerelease)
@@ -522,9 +550,10 @@ mktempdir() do dir
     end
 
     # the report covers every fixture
-    code, out = harness(write_manifest(good * override * excluded_cpp), "--report")
+    code, out = harness(write_manifest(good * override * excluded_hidden), "--report")
     @test code == 0
-    @test occursin("| good.ll | port | run | 1 run, 1 skipped | `jl-remove-ni` |", out)
+    @test occursin("| good.ll | port | run | 1 run, 0 skipped | `jl-remove-ni` |", out)
+    @test occursin("| typed.ll | port | run | 1 run, 1 skipped | `jl-remove-ni` |", out)
     @test occursin("| excluded.ll | cpu | exclude |", out)
 
     # Standalone execution, on the library that LLVM.jl uses: the LLVM compatibility patch layer of its LLVM comes
@@ -553,54 +582,54 @@ mktempdir() do dir
     as_run = replace(override, "status = \"override\"" => "status = \"run\"")
 
     # without a layer, as native execution
-    code, out = standalone_harness(write_manifest(good * override * excluded_cpp))
+    code, out = standalone_harness(write_manifest(good * override * excluded_hidden))
     @test code == 0
     @test occursin("ports on $(julia_llvm_in_use() ? "Julia's own" : "a standalone") LLVM", out)
-    @test occursin("2 of 2 fixtures passed", out)
+    @test occursin("3 of 3 fixtures passed", out)
 
     # a layer patch makes a fixture pass, and must be needed
-    code, out = standalone_harness(write_manifest(good * as_run * excluded_cpp))
+    code, out = standalone_harness(write_manifest(good * as_run * excluded_hidden))
     @test code == 1
     with_layer("override.ll.patch" => fixed) do
-        code, out = standalone_harness(write_manifest(good * as_run * excluded_cpp))
+        code, out = standalone_harness(write_manifest(good * as_run * excluded_hidden))
         @test code == 0
         @test occursin("patched: override.ll: llvm-compat/", out)
     end
     with_layer("good.ll.patch" => noop) do
-        code, out = standalone_harness(write_manifest(good * override * excluded_cpp))
+        code, out = standalone_harness(write_manifest(good * override * excluded_hidden))
         @test code == 1
         @test occursin("good.ll: the LLVM compatibility patch is stale, the fixture passes without it", out)
     end
     # native execution ignores the layers
     with_layer("good.ll.patch" => noop) do
-        code, _ = harness(write_manifest(good * override * excluded_cpp))
+        code, _ = harness(write_manifest(good * override * excluded_hidden))
         @test code == 0
     end
 
     # a fixture with a port patch gets the layer's after-port variant, on top of it; the
     # plain variant must not make the port patch redundant
     with_layer("override.ll.after-port.patch" => noop_after_port) do
-        code, out = standalone_harness(write_manifest(good * override * excluded_cpp))
+        code, out = standalone_harness(write_manifest(good * override * excluded_hidden))
         @test code == 1
         @test occursin("override.ll: the LLVM compatibility patch is stale", out)
     end
     with_layer("override.ll.patch" => fixed) do
-        code, out = standalone_harness(write_manifest(good * override * excluded_cpp))
+        code, out = standalone_harness(write_manifest(good * override * excluded_hidden))
         @test code == 1
         @test occursin("override.ll: the override is stale, the fixture passes with the LLVM compatibility patch alone", out)
     end
 
     # a layer's patches must belong to fixtures of the pin
     with_layer("nosuch.ll.patch" => noop) do
-        @test_throws "no fixture nosuch.ll at this pin" standalone_harness(write_manifest(good * override * excluded_cpp))
+        @test_throws "no fixture nosuch.ll at this pin" standalone_harness(write_manifest(good * override * excluded_hidden))
     end
     with_layer("good.ll.after-port.patch" => noop) do
-        @test_throws "good.ll has no port patch at this pin" standalone_harness(write_manifest(good * override * excluded_cpp))
+        @test_throws "good.ll has no port patch at this pin" standalone_harness(write_manifest(good * override * excluded_hidden))
     end
 
     # Julia's pipeline runs in standalone execution, as it is rebuilt from the ports only, unless the
     # ports run on another LLVM than the pin's (whose own passes optimize differently)
-    manifest = UpstreamHarness.load_manifest(write_manifest(good * override * excluded_cpp))
+    manifest = UpstreamHarness.load_manifest(write_manifest(good * override * excluded_hidden))
     planned = mkpath(joinpath(dir, "planned", "test", "llvmpasses"))
     write(joinpath(planned, "good.ll"), """
         ; RUN: opt -passes='julia<level=2>' -S %s | FileCheck %s
@@ -623,7 +652,7 @@ mktempdir() do dir
 
     # The C++ reference check: Julia's passes, their output re-printed by another LLVM's opt
     # (here, the same LLVM's), checked against the fixtures with that LLVM's layer
-    if !Sys.iswindows() && julia_llvm_in_use()
+    if Sys.islinux() && julia_llvm_in_use()
         tools = joinpath(LLVM_utils_unified_jll.artifact_dir, "tools")
         newer = mkpath(joinpath(dir, "newer"))
         libpath = "$(lit_params(; exec_root=dir, bindir=dir)["libpath_env"])=" *
@@ -634,21 +663,21 @@ mktempdir() do dir
         end
         reprint = ["--reference-llvm", joinpath(newer, "opt")]
         with_layer("override.ll.patch" => fixed) do
-            code, out = harness(write_manifest(good * override * excluded_cpp), reprint...,
+            code, out = harness(write_manifest(good * override * excluded_hidden), reprint...,
                                 "--filter", "good|override")
             @test code == 0
             @test occursin("the C++ reference check", out)
             @test occursin("2 of 2 fixtures passed", out)
         end
         with_layer("good.ll.patch" => noop) do
-            code, out = harness(write_manifest(good * override * excluded_cpp), reprint...,
+            code, out = harness(write_manifest(good * override * excluded_hidden), reprint...,
                                 "--filter", "good")
             @test code == 1
             @test occursin("good.ll: the LLVM compatibility patch is stale", out)
         end
     end
-    @test_throws "unknown option --mode" harness(write_manifest(good * override * excluded_cpp), "--mode", "B")
-    @test_throws "reference checks require Julia's own LLVM" standalone_harness(write_manifest(good * override * excluded_cpp), "--reference")
+    @test_throws "unknown option --mode" harness(write_manifest(good * override * excluded_hidden), "--mode", "B")
+    @test_throws "reference checks require Julia's own LLVM" standalone_harness(write_manifest(good * override * excluded_hidden), "--reference")
 end
 end
 

@@ -6,6 +6,16 @@
 ; RUN: opt -passes=loop-vectorize -S %s | FileCheck %s --check-prefix=GENERIC
 ; RUN: opt -mtriple=x86_64-unknown-linux-gnu -passes=loop-vectorize -S %s | FileCheck %s --check-prefix=X86
 
+; Like opt (LLVM 18 and later), jlopt gives a module without a data layout that of the
+; target machine, but only if the module or the command line has a triple. The parser
+; already knows it: a load without an alignment gets that of the target's layout.
+; RUN: %if llvm-ge-18 %{ opt -mtriple=x86_64-unknown-linux-gnu -passes=verify -S %s | FileCheck %s --check-prefix=LAYOUT %}
+; RUN: opt -passes=verify -S %s | FileCheck %s --check-prefix=NOLAYOUT
+; LAYOUT: target datalayout = "e-m:e-
+; LAYOUT-LABEL: @load(
+; LAYOUT: load i64, ptr %p, align 8
+; NOLAYOUT-NOT: target datalayout
+
 ; GENERIC-NOT: vector.body
 ; X86: vector.body:
 ; X86: load <{{[0-9]+}} x i32>
@@ -28,4 +38,9 @@ loop:
 
 exit:
   ret void
+}
+
+define i64 @load(ptr %p) {
+  %v = load i64, ptr %p
+  ret i64 %v
 }

@@ -23,12 +23,6 @@ using JuliaIR: jlopt, JloptError, parse_jlopt_args, legacy_pipeline, map_pipelin
     @test parse_jlopt_args(["--print-before=BeforeLICM", "-print-before-all", "-force-vector-width=2"]).llvm_options ==
           ["-print-before=BeforeLICM", "-print-before-all", "-force-vector-width=2"]
     @test_throws "unknown option" parse_jlopt_args(["-force-vector-width=two"])
-    @test !parse_jlopt_args(["-map-julia-passes=0"]).map_passes
-    @test parse_jlopt_args(String[]).map_passes
-    withenv("JULIAIR_MAP_PASSES" => "0") do
-        @test !parse_jlopt_args(String[]).map_passes
-        @test parse_jlopt_args(["-map-julia-passes=1"]).map_passes
-    end
 
     # Julia's plugin is accepted, others are not
     @test parse_jlopt_args(["--load-pass-plugin=libjulia-codegen.so"]).pipeline === nothing
@@ -110,7 +104,7 @@ ir = """
     @test occursin("; ModuleID = '<stdin>'", out)
     @test occursin("source_filename = \"<stdin>\"", out)
 
-    # with the mapping disabled, Julia's C++ pass of that name runs instead of the port
+    # Julia's name of a pass runs the port, and Julia's pipeline is rebuilt with the ports
     mktemp() do ledger, io
         close(io)
         old = JuliaIR.LEDGER[]
@@ -118,21 +112,8 @@ ir = """
         try
             jlopt(["-passes=RemoveNI", "-S"]; stdin=IOBuffer(ir), stdout=devnull)
             @test count(contains("\tpass\tjl-remove-ni\t"), readlines(ledger)) == 1
-            # (only Julia's LLVM has Julia's passes)
-            if julia_llvm_in_use()
-                jlopt(["-map-julia-passes=0", "-passes=RemoveNI", "-S"]; stdin=IOBuffer(ir),
-                      stdout=devnull)
-                @test count(contains("\tpass\tjl-remove-ni\t"), readlines(ledger)) == 1
-            end
-
-            # and the same for Julia's pipeline, which is rebuilt with the ports
             jlopt(["-passes=julia<level=0>", "-S"]; stdin=IOBuffer(ir), stdout=devnull)
             @test count(contains("\tpass\tjl-remove-ni\t"), readlines(ledger)) == 2
-            if julia_llvm_in_use()
-                jlopt(["-map-julia-passes=0", "-passes=julia<level=0>", "-S"];
-                      stdin=IOBuffer(ir), stdout=devnull)
-                @test count(contains("\tpass\tjl-remove-ni\t"), readlines(ledger)) == 2
-            end
         finally
             JuliaIR.LEDGER[] = old
         end
