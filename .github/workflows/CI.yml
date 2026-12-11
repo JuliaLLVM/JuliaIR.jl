@@ -103,6 +103,69 @@ jobs:
           name: differential-${{ matrix.julia.version }}
           path: differential
 
+  # Builds of Julia and LLVM with assertions enabled, which catch misuse of LLVM's API by the
+  # ports (a failing cast<>, an IRBuilder at an invalid position, a broken invariant) that
+  # the verifier and release builds silently accept.
+  assert:
+    name: Julia ${{ matrix.version }} (assert)
+    runs-on: ubuntu-latest
+    # assert builds are slower
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Julia publishes assert builds of nightlies only, and not of release-1.11 or 1.12
+        version: ['1.10', '1.13', '1.14', 'nightly']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/install-juliaup@v3
+        with:
+          channel: ${{ matrix.version == 'nightly' && 'nightly' || format('{0}-nightly', matrix.version) }}+assert
+      - uses: julia-actions/cache@v3
+      - uses: julia-actions/julia-buildpkg@v1
+      - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: false
+      - name: Install comparison dependencies
+        run: |
+          for project in test test/differential; do
+            julia --project="$project" -e 'using Pkg; VERSION < v"1.12" && Pkg.develop(path=pwd()); Pkg.instantiate()'
+          done
+      # The upstream harness only accepts the pinned release of a release branch, so it runs
+      # on master alone, with the fixtures of the nightly's commit.
+      - name: Determine the fixture commit
+        if: matrix.version == 'nightly'
+        id: fixtures
+        run: echo "ref=$(julia --startup-file=no -e 'print(Base.GIT_VERSION_INFO.commit)')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: matrix.version == 'nightly'
+        with:
+          repository: JuliaLang/julia
+          ref: ${{ steps.fixtures.outputs.ref }}
+          path: julia-src
+          sparse-checkout: |
+            test/llvmpasses
+            test/testhelpers
+      - name: Check upstream expectations against the ports
+        if: matrix.version == 'nightly'
+        run: julia --project=test test/upstream/run.jl julia-src
+      # Not on Julia's fixtures: written for particular passes, some of them fail assertions or
+      # the extra checks of Julia's C++ passes in assert builds (`JL_VERIFY_PASSES`, which the
+      # ports don't have) when the comparison runs them through other passes or the pipeline.
+      - name: Compare the ports with Julia's C++ passes
+        run: |
+          julia --project=test/differential test/differential/corpus.jl corpus
+          julia --project=test/differential test/differential/run.jl --quiet --out differential corpus test/differential/inputs
+      - name: Process the generated IR with the ported pipeline
+        run: julia --project=test test/compatibility/run.jl corpus
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: assert-${{ matrix.version }}
+          path: |
+            differential
+            corpus
+
   standalone-llvm:
     name: Build a standalone LLVM 23
     runs-on: ubuntu-latest
