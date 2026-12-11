@@ -214,13 +214,16 @@ function check_field!(out, path, T::DataType, i::Int, @nospecialize(E::LLVMType)
     end
 end
 
-# fields lowered to the elements of an array or vector, one each
+# fields lowered to the elements of an array or vector, one each. The elements of an
+# array are as far apart as their allocation size; the lanes of a vector are packed, and
+# have no alignment or allocation size of their own, only an offset.
 function check_sequence_fields!(out, path, T::DataType, lty, dl)
     E = lty.element_type
+    stride = lty isa VectorType ? storage_size(dl, E) : abi_size(dl, E)
     for i in 1:fieldcount(T)
         compare!(out, string(path, ".", fieldname(T, i)), :offset, fieldoffset(T, i),
-                 (i - 1) * abi_size(dl, E))
-        check_field!(out, path, T, i, E, dl)
+                 (i - 1) * stride)
+        lty isa VectorType || check_field!(out, path, T, i, E, dl)
     end
 end
 

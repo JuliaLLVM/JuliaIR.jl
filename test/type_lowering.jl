@@ -221,6 +221,11 @@ end
             divs = JuliaIR.check_layout(C.PaddedLP3, LLVM.DataLayout(gpu_datalayouts.amdgpu))
             @test any(d -> d.path == "$(C.PaddedLP3).p" && d.property === :size &&
                            d.julia == 8 && d.llvm == 4, divs)
+            # the lanes of a vector are packed, whatever the alignment of their type
+            for (V, dlstr) in ((NTuple{2,VecElement{Int64}}, "e-i64:128-v128:128"),
+                               (NTuple{4,VecElement{Float32}}, "e-f32:64-v128:128"))
+                @test isempty(JuliaIR.check_layout(V, LLVM.DataLayout(dlstr)))
+            end
             if isdefined(Core, :GenericMemoryRef)
                 dl32 = LLVM.DataLayout("e-p:32:32-p10:64:64")
                 divs = JuliaIR.check_layout(MemoryRef{Int}, dl32)
