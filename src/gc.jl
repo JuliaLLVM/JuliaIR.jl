@@ -645,8 +645,8 @@ function signal_page_from_ptls!(g::GCCodegen, @nospecialize(ptls::Value),
         inbounds_gep!(g.builder, LLVM.Int8Type(), ptls,
                       [ConstantInt(LLVM.Int32Type(), offset)], "safepoint_addr")
     end
-    # the GC changes the page concurrently: an atomic load, as from Julia 1.13 on
-    # (JuliaLang/julia#58828)
+    # other threads change the page (to suspend and resume this thread): an atomic load, as
+    # from Julia 1.13 on (JuliaLang/julia#58828)
     load = load!(g.builder, T_ptr, psafepoint, "safepoint"; align=pointer_align(g),
                  ordering=LLVM.AtomicOrdering.Monotonic)
     tbaa === nothing || tbaa_decorate!(tbaa_tags(g), tbaa, load)

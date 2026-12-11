@@ -138,14 +138,14 @@ julia = ["1.12"]
 side = "port"
 lines = '^(  %\d+ = load )atomic (ptr, ptr %\d+) monotonic(, align \d+, .*!invariant\.load !\d+)$'
 replace = '\1\2\3'
-reason = "at GC state transitions, the address of the safepoint page is loaded atomically, as from Julia 1.13 on; the plain load of 1.12 races with the GC; the pipelines inherit this"
+reason = "at GC state transitions, the address of the safepoint page is loaded atomically, as from Julia 1.13 on; the plain load of 1.12 races with the threads that change it; the pipelines inherit this"
 decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#58828)"
 
 [[LateLowerGCFrame]]
 julia = ["1.11", "1.12"]
 side = "both"
 canonicalize = "frame slot addresses"
-reason = "the frame slot addresses of rooted allocas are computed in each block that uses them, and those of tracked stores right before the store, as from Julia 1.14, 1.13.5 and 1.10.14 on; the C++ of 1.11 and 1.12 computes them once, after the frame is created. The slots of values that died are reset in the order of the slots, at the safepoint's debug location (1.12 resets them in another order, without one)"
+reason = "the frame slot addresses of rooted allocas are computed in each block that uses them, and those of tracked stores right before the store, as from Julia 1.14, 1.13.5 and 1.10.14 on; the C++ of 1.11.9 and 1.12.7 computes them once, after the frame is created. The slots of values that died are reset in the order of the slots, at the safepoint's debug location (1.12 resets them in another order, without one)"
 decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
 
 [[LateLowerGCFrame]]
@@ -208,7 +208,8 @@ decision = "docs/src/late_lower_gc_frame.md: Input contract"
 # The frame slot addresses that LateLowerGCFrame places in each block (JuliaLang/julia#64681)
 # are canonicalized once lowered ("frame slot addresses", inherited from LateLowerGCFrame),
 # but the optimizations that follow can treat them differently from the C++'s, which are
-# all in the entry block.
+# all in the entry block. These pipeline outputs are accepted without a comparison; the
+# LateLowerGCFrame outputs of the same inputs are still compared in full.
 [["julia<level=2>"]]
 input = "corpus/gc_safe_call*"
 julia = ["1.12"]
