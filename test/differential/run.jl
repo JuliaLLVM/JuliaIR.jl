@@ -901,6 +901,25 @@ function canonical_metadata_numbers(lines)
 end
 CANONICALIZATIONS["metadata numbers"] = canonical_metadata_numbers
 
+# Julia 1.12 (JuliaLang/julia#55682) adds the TLS offset to the thread pointer with an
+# `inbounds` GEP, which the port emits on every version: drop the flag from the GEPs whose
+# base is the thread pointer that LowerPTLS reads with inline assembly in the same
+# function, and from no other GEP.
+function without_thread_pointer_inbounds(lines)
+    out = String.(lines)
+    pointers = Set{String}()
+    for (i, line) in enumerate(out)
+        startswith(line, "define ") && empty!(pointers)
+        m = match(r"^  (%\d+) = call ptr asm \"(?:movq %fs:0, \$0|movl %gs:0, \$0|mrs \$0, tpidr_el0|mrc p15, 0, \$0, c13, c0, 3|mv \$0, tp|mrs \$0, tpidrro_el0\\0A\\09and \$0, \$0, #-8)\", \"=r\"\(\)", line)
+        m === nothing || push!(pointers, m[1])
+        m = match(r"^(  %\d+ = getelementptr )inbounds (i8, ptr (%\d+), .*)$", line)
+        (m !== nothing && m[3] in pointers) || continue
+        out[i] = m[1] * m[2]
+    end
+    return out
+end
+CANONICALIZATIONS["thread pointer inbounds"] = without_thread_pointer_inbounds
+
 # Whether the recorded deviations explain the difference of two outputs (`:excepted`),
 # accept it without a comparison (`:accepted`) or not (`:different`), which exceptions
 # took, and the diff that remains.

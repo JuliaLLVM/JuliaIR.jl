@@ -116,7 +116,7 @@ end
     @test (d13.ptls_image_offset_slot, dm.ptls_image_offset_slot) ==
           ("jl_tls_offset", "jl_image_tls_offset")
     @test map(d -> d.ptls_jit_getter, (d13, d14, dm)) == (:address, :resolved, :slots)
-    @test !d11.ptls_tp_inbounds && d12.ptls_tp_inbounds
+    @test !d11.ptls_riscv_tp && d12.ptls_riscv_tp
     @test !d11.ptls_exit_safepoint && d12.ptls_exit_safepoint
     @test (d13.ptls_image_offset_none, d14.ptls_image_offset_none) == (0, -1)
     @test !d13.ptls_darwin_tls && d14.ptls_darwin_tls

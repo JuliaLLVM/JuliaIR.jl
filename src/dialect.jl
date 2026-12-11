@@ -271,9 +271,9 @@ struct Dialect
     `jl_pgcstack_key_slot` and `jl_image_tls_offset`, which it declares; 1.15 and
     later)."
     ptls_jit_getter::Symbol
-    "Whether the GEP that adds the TLS offset to the thread pointer is `inbounds`, and
-    RISC-V's thread pointer is supported (Julia 1.12 and later)."
-    ptls_tp_inbounds::Bool
+    "Whether code for RISC-V can read the thread pointer (`tp`), as the runtime supports
+    RISC-V (Julia 1.12 and later; JuliaLang/julia#56105)."
+    ptls_riscv_tp::Bool
     "Whether the GC state restored at the returns of a C-callable function is followed
     by a safepoint (Julia 1.12 and later)."
     ptls_exit_safepoint::Bool
@@ -434,7 +434,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         ptls_image_offset_slot = minor >= v"1.14" ? "jl_image_tls_offset" :
                                  "jl_tls_offset",
         ptls_jit_getter = minor >= v"1.15" ? :slots : minor == v"1.14" ? :resolved : :address,
-        ptls_tp_inbounds = minor >= v"1.12",
+        ptls_riscv_tp = minor >= v"1.12",
         ptls_exit_safepoint = minor >= v"1.12",
         ptls_image_offset_none = minor >= v"1.14" ? -1 : 0,
         ptls_darwin_tls = minor >= v"1.14",

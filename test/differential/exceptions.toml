@@ -424,6 +424,13 @@ reason = "the previous-frame load and address are independent arguments of a C++
 decision = "src/passes/final_lower_gc.jl: lower_push_gc_frame!"
 
 [[LowerPTLSPass]]
+julia = ["1.10", "1.11"]
+side = "port"
+canonicalize = "thread pointer inbounds"
+reason = "the GEP that adds the TLS offset to the thread pointer is `inbounds`, as from Julia 1.12 on"
+decision = "docs/src/lower_ptls.md: Differences from the C++ pass (JuliaLang/julia#55682)"
+
+[[LowerPTLSPass]]
 side = "port"
 accept = '^! error: LowerPTLSError: can.t read the thread pointer for target '
 reason = "the port refuses to read the thread pointer of a target it can't read it on; the C++ reaches llvm_unreachable, which release builds turn into x86 assembly"
