@@ -11,10 +11,13 @@
             ; REQUIRES: julia-llvm
             ; RUN: %if dialect.gc_alloc_sets_tag && !dialect.gc_alloc_set_tag %{ opt -S %s %}
             ; RUN: %if dialect.gc_final_barrier=levels || dialect.gc_final_barrier=level %{ opt -S %s %}
+            ; RUN: %if dialect.gc_alloc_sets_tag-typo || dialect.gc_final_barrier=levels.x %{ opt -S %s %}
             """)
         @test unknown_julia_features(dir) == ["typo.ll:3: julia-1.31", "typo.ll:3: julia-ge-1.1",
                                               "typo.ll:6: dialect.gc_alloc_set_tag",
-                                              "typo.ll:7: dialect.gc_final_barrier=level"]
+                                              "typo.ll:7: dialect.gc_final_barrier=level",
+                                              "typo.ll:8: dialect.gc_alloc_sets_tag-typo",
+                                              "typo.ll:8: dialect.gc_final_barrier=levels.x"]
     end
 
     python = find_python()

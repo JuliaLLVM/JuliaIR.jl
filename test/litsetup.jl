@@ -79,7 +79,8 @@ function unknown_julia_features(dir::String)
         endswith(file, ".ll") || continue
         for (i, line) in enumerate(eachline(file))
             occursin(r"\b(RUN|REQUIRES|UNSUPPORTED|XFAIL)\b", line) || continue
-            for m in eachmatch(r"(?<![\w.-])(julia-[\w.-]*|dialect\.[\w=]*)", line)
+            # (the whole feature, as lit reads it: with the characters `-+=._` in it)
+            for m in eachmatch(r"(?<![-+=.\w])(julia-|dialect\.)[-+=.\w]*", line)
                 m.match in LIT_JULIA_FEATURES ||
                     push!(unknown, "$(basename(file)):$i: $(m.match)")
             end
