@@ -96,7 +96,9 @@ end
 Whether functions that Julia compiles receive arguments of type `T` boxed (as
 `ptr addrspace(10)`): `!deserves_stack(T)`. This differs from whether Julia's code
 generator lowers `T` to a box (`LLVM.Interop.isboxed`): a struct with a reference field
-that can be left undefined is lowered unboxed, but passed boxed.
+that can be left undefined is lowered unboxed, but passed boxed. Julia omits arguments of
+types without data, and before Julia 1.14 those of a constant type like `Type{Int}`, which
+are boxed by this definition.
 """
 deserves_argbox(@nospecialize(T)) = !deserves_stack(T)
 
@@ -104,7 +106,9 @@ deserves_argbox(@nospecialize(T)) = !deserves_stack(T)
     JuliaIR.deserves_retbox(T)::Bool
 
 Whether functions that Julia compiles return values of type `T` boxed:
-`!deserves_stack(T)`.
+`!deserves_stack(T)`. Julia only asks this for return types that are neither `Union{}`,
+singletons nor unions: a union of types of which some are unboxed is returned as a
+selector byte, with the data in a buffer that the caller provides.
 """
 deserves_retbox(@nospecialize(T)) = deserves_argbox(T)
 
