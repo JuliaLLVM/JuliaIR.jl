@@ -100,7 +100,7 @@ end
     @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)
     @test map(d -> d.gc_barrier_lowering, (d10, d11, d12, d13, dm)) ==
-          (:named, :named, :named, :image, :deferred)
+          (:plain, :plain, :plain, :image, :deferred)
     @test (d14.gc_final_barrier, dm.gc_final_barrier) == (:image, :levels)
     @test Dialect(v"1.14.0-beta1").gc_final_barrier === :image
     @test Dialect(v"1.14.0-beta2").gc_final_barrier === :levels

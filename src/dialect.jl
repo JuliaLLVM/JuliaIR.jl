@@ -223,12 +223,10 @@ struct Dialect
     "How the thread-local state of a task is addressed: `:pointer` (a GEP over pointers;
     Julia 1.11 and older) or `:byte` (a GEP over bytes)."
     gc_ptls_gep::Symbol
-    "How LateLowerGCFrame lowers write barriers: `:named` (Julia 1.12 and older, which
-    up to 1.11 leave the values it creates unnamed or name them at debug level 2 only),
-    `:image` (also queueing parents in the system image that are not yet in its
-    remembered set; 1.13), or
-    `:deferred` (only elided when unnecessary, and lowered by FinalLowerGC; 1.14 and
-    later)."
+    "How LateLowerGCFrame lowers write barriers: `:plain` (queueing an old parent that
+    has an unmarked child; Julia 1.12 and older), `:image` (also queueing parents in the
+    system image that are not yet in its remembered set; 1.13), or `:deferred` (only
+    elided when unnecessary, and lowered by FinalLowerGC; 1.14 and later)."
     gc_barrier_lowering::Symbol
     "How FinalLowerGC lowers write barriers (Julia 1.14 and later): `:image` (the parent
     is queued if it is in the system image but not yet in its remembered set, or a child
@@ -373,7 +371,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
     gc_immutable_tbaa = ["jtbaa_immut", "jtbaa_const", "jtbaa_datatype"]
     minor >= v"1.11" && append!(gc_immutable_tbaa, ["jtbaa_memoryptr", "jtbaa_memorylen",
                                                     "jtbaa_memoryown"])
-    gc_barrier_lowering = minor <= v"1.12" ? :named :
+    gc_barrier_lowering = minor <= v"1.12" ? :plain :
                           minor == v"1.13" ? :image : :deferred
     gc_transition_lowering = minor <= v"1.11" ? :none :
                              minor == v"1.12" ? :pgcstack : :bundle
