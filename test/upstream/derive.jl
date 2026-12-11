@@ -71,7 +71,11 @@ const RULES = [
          Dict("1.10/alloc-opt-gcframe.ll" => 5, "1.10/alloc-opt-gcframe-addrspaces.ll" => 1,
               "1.11/alloc-opt-gcframe.ll" => 5, "1.11/alloc-opt-gcframe-addrspaces.ll" => 1,
               "1.12/alloc-opt-gcframe.ll" => 5, "1.12/alloc-opt-gcframe-addrspaces.ll" => 1,
-              "1.13/alloc-opt-gcframe.ll" => 5, "1.13/alloc-opt-gcframe-addrspaces.ll" => 1),
+              "1.13/alloc-opt-gcframe.ll" => 5, "1.13/alloc-opt-gcframe-addrspaces.ll" => 1,
+              "1.10/alloc-opt-gcframe.ll after port" => 5,
+              "1.10/alloc-opt-gcframe-addrspaces.ll after port" => 1,
+              "1.11/alloc-opt-gcframe.ll after port" => 5,
+              "1.11/alloc-opt-gcframe-addrspaces.ll after port" => 1),
          function (line, kind)
              kind == :check && occursin("@llvm.lifetime.", line) || return line
              size = raw"\(i64 (?:\d+|\{\{[^}]*\}\}),"
