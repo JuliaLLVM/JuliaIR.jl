@@ -62,7 +62,7 @@ versions are fields of `JuliaIR.Dialect`:
 | `allocsize` on `julia.gc_alloc_bytes` (the type tag precedes the pointer it returns, JuliaLang/julia#65504) | yes | yes | yes | yes | yes | no |
 | extractions simplified (`InstSimplifyFolder`) | no | no | yes | yes | yes | yes |
 | task-local state addressed in pointers or bytes | pointers | pointers | bytes | bytes | bytes | bytes |
-| write barriers | lowered | lowered, named at debug level 2 | lowered, named | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
+| write barriers | lowered | same | same | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
 | `gc-transition` bundles | dropped | dropped | lowered through the GC stack's task | lowered through the bundle's state | same | same |
 | `ijl_gc_small_alloc` declared | no | no | yes | yes | yes | yes |
 | `julia.gc_alloc_memory` lowered | no | no | no | no | yes | yes |
@@ -209,6 +209,8 @@ tests record the resulting differences for those versions
   with a `memset` for four or more, at the safepoint's debug location.
 - Julia 1.11: the values that the pass creates are named (`jlcallframe`, `gc_slot_addr`,
   `.tag_addr`, `.tag`); nothing looks these names up.
+- Julia 1.12: the values and blocks of a lowered write barrier are named (`parent_bits`,
+  `may_trigger_wb`, ...; Julia 1.11 names them at debug level 2 only, 1.10 not at all).
 
 Fixes and features of later Julia versions that are applied to the IR of every version
 (none of them changes the output on IR that the older C++ pass handles):

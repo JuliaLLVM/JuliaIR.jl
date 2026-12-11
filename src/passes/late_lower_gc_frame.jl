@@ -2325,12 +2325,6 @@ function is_perm_rooted(S, @nospecialize(v::Value))
     return length(refined) == 1 && refined[1] == -2
 end
 
-function module_debug_level(mod::LLVM.Module)
-    level = get(mod.flags, "julia.debug_level", nothing)
-    level === nothing && return 1
-    return convert(Int, Value(level))
-end
-
 # A fresh object can't become old before a safepoint (cf. `jl_gc_wb_fresh`): remove the
 # write barriers whose parent allocation has run since the last safepoint on every path to
 # them (Julia 1.14 and later, `ElideFreshWriteBarriers`).
@@ -2434,7 +2428,6 @@ end
 function cleanup_write_barriers!(p::LateLowerGCFrame, S, write_barriers::Vector{Instruction})
     lowering = p.dialect.gc_barrier_lowering
     snapshot = p.dialect.gc_barrier in (:snapshot, :snapshot_field_precise)
-    debug_info = lowering === :debug_named ? module_debug_level(p.mod) : 1
     for ci in write_barriers
         parent = ci.arguments[1]
         # the insertion-barrier optimization, invalid for snapshot barriers (1.14 and later)
@@ -2447,8 +2440,7 @@ function cleanup_write_barriers!(p::LateLowerGCFrame, S, write_barriers::Vector{
         # lowered by FinalLowerGC from Julia 1.14 on
         lowering === :deferred && continue
         p.cfg_modified = true
-        emit_write_barrier!(p.gc, ci, parent, collect(ci.arguments)[2:end], lowering,
-                            debug_info)
+        emit_write_barrier!(p.gc, ci, parent, collect(ci.arguments)[2:end], lowering)
         erase!(ci)
     end
 end

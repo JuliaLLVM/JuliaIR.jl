@@ -287,7 +287,7 @@ function lower_write_barrier!(p::FinalLowerGC, target::Instruction)
     isempty(children) && return
     p.cfg_modified = true
     queue_root = emit_write_barrier!(p.gc, target, parent, children,
-                                     p.dialect.gc_final_barrier, 1)
+                                     p.dialect.gc_final_barrier)
     # the slow path runs in the barrier's cancellation reset region, if any
     if p.dialect.gc_alloc_reset_safe
         reset_region = get(target.metadata, "julia.reset_region", nothing)

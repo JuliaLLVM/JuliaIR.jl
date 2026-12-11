@@ -114,11 +114,11 @@ top:
   ret void
 }
 
-; write barriers: lowered with names from Julia 1.12 on, checking whether the parent is
-; in the system image from 1.13 on, and only elided (lowered by FinalLowerGC) from 1.14 on
+; write barriers: lowered, checking whether the parent is in the system image from Julia
+; 1.13 on, and only elided (lowered by FinalLowerGC) from 1.14 on
 ; CHECK-LABEL: @barrier(
-; V110: [[BITS:%[0-9]+]] = and i64 {{%[0-9]+}}, 3
-; V110: icmp eq i64 {{%[0-9]+}}, 0
+; V110: %parent_bits = and i64 %parent.tag, 3
+; V110: %child_not_marked = icmp eq i64
 ; V111: %parent.tag = load atomic volatile i64
 ; V111: %child_not_marked = icmp eq i64
 ; V112: %parent_bits = and i64 %parent.tag, 3

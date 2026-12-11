@@ -540,26 +540,17 @@ end
 # but not in the image's remembered set, 0 otherwise), which is `jl_gc_wb_must_remember`.
 # Returns the `julia.queue_gc_root` call.
 function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent::Value),
-                             children::Vector{<:Value}, lowering::Symbol, debug_info::Int)
+                             children::Vector{<:Value}, lowering::Symbol)
     builder = g.builder
     T_size = g.T_size
-    named = lowering in (:named, :image, :levels)
-    set_name!(v, name) = (lowering === :debug_named && debug_info >= 2 &&
-                          !(v isa LLVM.Constant)) && (v.name = name)
     position_before!(builder, ci; debug=true)
     par_tag = emit_load_tag!(g, parent)
-    par_bits = and!(builder, par_tag, ConstantInt(T_size, GC_OLD_MARKED),
-                    named ? "parent_bits" : "")
-    set_name!(par_bits, "parent_bits")
+    par_bits = and!(builder, par_tag, ConstantInt(T_size, GC_OLD_MARKED), "parent_bits")
     par_old_marked = icmp!(builder, LLVM.IntPredicate.EQ, par_bits,
-                           ConstantInt(T_size, GC_OLD_MARKED),
-                           named ? "parent_old_marked" : "")
-    set_name!(par_old_marked, "parent_old_marked")
+                           ConstantInt(T_size, GC_OLD_MARKED), "parent_old_marked")
     may_trig_term = split_block_and_insert_if_then!(par_old_marked, ci)
     position_before!(builder, may_trig_term; debug=true)
-    may_trig_block = may_trig_term.parent
-    named && (may_trig_block.name = "may_trigger_wb")
-    set_name!(may_trig_block, "may_trigger_wb")
+    may_trig_term.parent.name = "may_trigger_wb"
     if lowering === :levels
         par_threshold = and!(builder, par_tag, ConstantInt(T_size, GC_PERM_NOT_REMSET),
                              "parent_threshold")
@@ -572,7 +563,7 @@ function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent
                            "child_level")
         should_trigger = icmp!(builder, LLVM.IntPredicate.ULE, child_level, par_threshold,
                                "should_trigger_wb")
-        return emit_queue_root!(g, parent, should_trigger, may_trig_term, named, set_name!)
+        return emit_queue_root!(g, parent, should_trigger, may_trig_term)
     end
     par_is_image = nothing
     if lowering === :image
@@ -587,30 +578,24 @@ function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent
     any_child_not_marked = nothing
     for child in children
         child_bit = and!(builder, emit_load_tag!(g, child), ConstantInt(T_size, GC_MARKED),
-                         named ? "child_bit" : "")
-        set_name!(child_bit, "child_bit")
+                         "child_bit")
         child_not_marked = icmp!(builder, LLVM.IntPredicate.EQ, child_bit,
-                                 ConstantInt(T_size, 0),
-                                 lowering === :unnamed ? "" : "child_not_marked")
-        set_name!(child_not_marked, "child_not_marked")
+                                 ConstantInt(T_size, 0), "child_not_marked")
         any_child_not_marked = any_child_not_marked === nothing ? child_not_marked :
             or!(builder, any_child_not_marked, child_not_marked)
     end
     should_trigger = par_is_image === nothing ? any_child_not_marked :
         or!(builder, par_is_image, any_child_not_marked, "should_trigger_wb")
-    return emit_queue_root!(g, parent, should_trigger, may_trig_term, named, set_name!)
+    return emit_queue_root!(g, parent, should_trigger, may_trig_term)
 end
 
 # the slow path of a write barrier: queue the parent if `should_trigger`
 function emit_queue_root!(g::GCCodegen, @nospecialize(parent::Value),
-                          @nospecialize(should_trigger::Value), may_trig_term::Instruction,
-                          named::Bool, set_name!)
+                          @nospecialize(should_trigger::Value), may_trig_term::Instruction)
     builder = g.builder
     trig_term = split_block_and_insert_if_then!(should_trigger, may_trig_term;
                                                 weights=(1, 9))
-    trig_block = trig_term.parent
-    named && (trig_block.name = "trigger_wb")
-    set_name!(trig_block, "trigger_wb")
+    trig_term.parent.name = "trigger_wb"
     position_before!(builder, trig_term; debug=true)
     return call_intrinsic!(g, :queue_gc_root, Value[parent])
 end
