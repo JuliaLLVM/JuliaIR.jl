@@ -161,7 +161,10 @@ function optimize_all!(opt::AllocOpt)
             remove_alloc!(opt, orig)
             continue
         end
-        has_unboxed = info.has_unknown_unboxed
+        # Unlike the C++ pass, count the header of a Memory (its length and data pointer,
+        # which `move_to_stack!` writes) as unboxed: an array of references can't hold it.
+        # Julia's IR always stores the length, which has the same effect.
+        has_unboxed = info.has_unknown_unboxed || is_memory
         has_ref = info.has_unknown_objref
         has_refaggr = info.has_unknown_objrefaggr
         for field in info.fields
