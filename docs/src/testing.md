@@ -43,8 +43,18 @@ known dialects use the newest known one. Restrict a test with
 ; RUN: opt -passes=jl-lower-simdloop -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
 ```
 
+Some changes reach a minor version in a patch release or a prerelease (a backport), so
+the minor version doesn't tell whether the running Julia has them. For these, lit has a
+feature for each field of the running Julia's dialect: `dialect.<field>` when the field
+is true, and `dialect.<field>=<value>` for a field whose value is a symbol:
+
+```
+; RUN: opt -passes=FinalLowerGC -S %s | FileCheck %s --check-prefixes=CHECK,%if dialect.gc_final_barrier=levels %{LEVELS%} %else %{IMAGE%}
+```
+
 A misspelled feature would skip its lines silently, so a testset checks that every
-`julia-*` feature under `test/lit` names a known version.
+`julia-*` feature under `test/lit` names a known version, and every `dialect.*` feature
+a field (and value) of a known version's dialect.
 
 Set `JULIAIR_LEDGER` to a file to record which ports ran. Each invocation appends its
 process ID, `pass`, pass name, Julia version and LLVM version. `jlopt` also records the

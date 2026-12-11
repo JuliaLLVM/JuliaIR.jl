@@ -26,7 +26,10 @@ Every Julia version from 1.10 up to the newest version this package knows about 
 dialect; a prerelease like `v"1.13.0-DEV.123"` has the dialect of the release it
 precedes. Newer versions, including the development version (Julia master), get the
 newest known version's dialect: a new minor version starts out emitting the same IR as
-its predecessor, and only diverges as changes land on master.
+its predecessor, and only diverges as changes land on master. A change of the IR or of
+the runtime that a patch release or a prerelease backported (e.g., to Julia
+1.14.0-beta2) is part of the dialect of that version and the later versions of its minor
+version, so the versions of a minor version can have different dialects.
 
 The dialect only describes Julia's IR. What depends on the version of LLVM (e.g., the
 signature of the lifetime intrinsics) is determined by the library the passes run on,
@@ -502,12 +505,27 @@ function dialect_minor(julia::VersionNumber)
     return min(minor, NEWEST_MINOR)
 end
 
-# dialects are compared by what they describe, not by the version they were requested with
-function Base.:(==)(a::Dialect, b::Dialect)
-    a.minor == b.minor && a.fp16 == b.fp16 && a.bf16 == b.bf16 && a.gc_barrier == b.gc_barrier
+# Whether Julia `julia`, whose dialect is that of `minor`, has a change that came with
+# Julia `first`'s minor version, or with one of `backports`: the first versions of older
+# minor versions that have it, patch releases (`v"1.13.5"`) or prereleases
+# (`v"1.14.0-beta2"`, which precedes the release candidates, and follows the development
+# builds `v"1.14.0-DEV.*"`).
+function has_change(julia::VersionNumber, minor::VersionNumber, first::VersionNumber,
+                    backports::VersionNumber...)
+    minor >= VersionNumber(first.major, first.minor) && return true
+    return any(backports) do version
+        (julia.major, julia.minor) == (version.major, version.minor) && julia >= version
+    end
 end
+
+# dialects are compared by what they describe, not by the version they were requested
+# with: the versions of a minor version have the same dialect unless one has a backport
+# that the other doesn't
+const DESCRIBING_FIELDS = filter(!=(:julia), fieldnames(Dialect))
+Base.:(==)(a::Dialect, b::Dialect) =
+    all(name -> getfield(a, name) == getfield(b, name), DESCRIBING_FIELDS)
 Base.hash(d::Dialect, h::UInt) =
-    hash(d.minor, hash(d.fp16, hash(d.bf16, hash(d.gc_barrier, hash(Dialect, h)))))
+    foldr((name, h) -> hash(getfield(d, name), h), DESCRIBING_FIELDS; init=hash(Dialect, h))
 
 function Base.show(io::IO, d::Dialect)
     print(io, "JuliaIR.Dialect(v\"", d.julia, "\"")

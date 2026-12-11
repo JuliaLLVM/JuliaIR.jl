@@ -9,8 +9,12 @@
             ; RUN: %if julia-1.31 || julia-ge-1.1 %{ opt -passes=jl-remove-ni -S %s %}
             ; RUN: opt -map-julia-passes=0 --load-pass-plugin=libjulia-codegen%shlibext -S %s
             ; REQUIRES: julia-llvm
+            ; RUN: %if dialect.gc_alloc_sets_tag && !dialect.gc_alloc_set_tag %{ opt -S %s %}
+            ; RUN: %if dialect.gc_final_barrier=levels || dialect.gc_final_barrier=level %{ opt -S %s %}
             """)
-        @test unknown_julia_features(dir) == ["typo.ll:3: julia-1.31", "typo.ll:3: julia-ge-1.1"]
+        @test unknown_julia_features(dir) == ["typo.ll:3: julia-1.31", "typo.ll:3: julia-ge-1.1",
+                                              "typo.ll:6: dialect.gc_alloc_set_tag",
+                                              "typo.ll:7: dialect.gc_final_barrier=level"]
     end
 
     python = find_python()

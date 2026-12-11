@@ -70,3 +70,11 @@ config.available_features.add('julia-' + julia_minor)
 for minor in params['julia_minors'].split(','):
     if minor_tuple(minor) <= minor_tuple(julia_minor):
         config.available_features.add('julia-ge-' + minor)
+
+# what the running Julia's dialect does, for behaviours that changed in a patch release
+# or prerelease rather than with a minor version: `dialect.<field>` for each field of
+# `JuliaIR.Dialect` that is true, `dialect.<field>=<value>` for each field that is a
+# symbol (`%if dialect.gc_alloc_sets_tag %{ ... %}`, `%if dialect.gc_final_barrier=levels`)
+for feature in params.get('dialect_features', '').split(','):
+    if feature:
+        config.available_features.add(feature)
