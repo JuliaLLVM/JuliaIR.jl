@@ -826,12 +826,14 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
     unsupported = String[]
 
     function run_suite(dir, files)
+        # Start from scratch, also in a reused work directory: lit runs every fixture in the
+        # suite, ledgers are appended to, and the reference check must not find an `opt`
+        # wrapper of an earlier run in the bin directory.
+        rm(dir; recursive=true, force=true)
         suite = joinpath(dir, "llvmpasses")
         mkpath(suite)
-        cp(joinpath(src, "test", "testhelpers"), joinpath(dir, "testhelpers"); force=true)
-        # ledgers are appended to: start from scratch, also in a reused work directory
+        cp(joinpath(src, "test", "testhelpers"), joinpath(dir, "testhelpers"))
         ledger_dir = joinpath(dir, "ledger")
-        rm(ledger_dir; recursive=true, force=true)
         mkpath(ledger_dir)
         write(joinpath(suite, "lit.cfg.py"), lit_config("Julia-llvmpasses-$minor"; ledger_dir))
         for (name, text) in files
@@ -839,10 +841,8 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
         end
         # The ports run in jlopt, which an `opt` wrapper in the bin directory stands in for.
         # The reference check runs LLVM's `opt` from the tools directory, after the bin
-        # directory on PATH: no wrapper of an earlier run in the same work directory may
-        # remain there.
+        # directory on PATH.
         bindir = joinpath(dir, "bin")
-        rm(bindir; recursive=true, force=true)
         cpp ? mkpath(bindir) : jlopt_bindir(bindir)
         julia_wrapper(bindir)
         reprint === nothing || reprint_tools(bindir, reprint)

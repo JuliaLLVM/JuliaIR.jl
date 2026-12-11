@@ -475,6 +475,10 @@ mktempdir() do dir
     code, out = harness(write_manifest(good * hidden * override), "--workdir", workdir)
     @test code == 1
     @test occursin("hidden.ll: the ledger shows no run of jl-remove-ni for RUN line 2", out)
+    # nor do its fixtures, which lit would run too
+    code, _ = harness(write_manifest(good * override * excluded_hidden), "--workdir", workdir)
+    @test code == 0
+    @test !isfile(joinpath(workdir, "suite", "llvmpasses", "hidden.ll"))
 
     # The C++ reference check: Julia's passes only exist in Julia's LLVM, and run like in
     # Julia's own tests, with LLVM's opt loading Julia's code generator library as a pass
