@@ -67,7 +67,8 @@ function workload_arithmetic(xs::Vector{Float64}, ys::Vector{Int}, h::Float16,
             t += ys[i]
         end
     end
-    r = @fastmath s * p + d
+    # (a multiply without fast-math flags, which CombineMulAdd marks as contractable)
+    r = Base.FastMath.add_fast(s * p, d)
     r = Core.Intrinsics.have_fma(Float64) ? fma(r, q, d) : r * q + d
     @atomic c.n += t
     @atomic c.n max t
