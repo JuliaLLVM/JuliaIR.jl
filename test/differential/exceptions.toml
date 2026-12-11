@@ -136,6 +136,14 @@ reason = "a ptrtoint of a tracked pointer is reported as \"Illegal ptrtoint\", a
 decision = "docs/src/index.md: GCInvariantVerifier diagnostics"
 
 [["GCInvariantVerifier<strong>"]]
+input = "llvmpasses/gcroots.ll"
+julia = ["1.10", "1.11"]
+side = "port"
+accept = '^! rejected \| GC tracked values may not appear in GEP expressions\. You may have to decay the value first \| %v1 = getelementptr ptr addrspace\(10\), ptr addrspace\(10\) %obj1, <2 x i32> zeroinitializer$'
+reason = "vectors of pointers are checked like pointers, as from Julia 1.12 on: the strong check rejects a vector GEP of tracked pointers, which the C++ of 1.10 and 1.11 doesn't look at"
+decision = "docs/src/index.md: GCInvariantVerifier (JuliaLang/julia#54113)"
+
+[["GCInvariantVerifier<strong>"]]
 input = "inputs/gc-ptrtoint.ll"
 julia = ["1.10", "1.11", "1.12", "1.13"]
 side = "cpp"

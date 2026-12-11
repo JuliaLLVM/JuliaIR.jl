@@ -75,7 +75,6 @@ end
     @test dm.tbaa_downgrade == ["jtbaa_const", "jtbaa_memory"]
 
     @test !d11.simdloop_check_combine && d12.simdloop_check_combine
-    @test !d11.verifier_vector_pointers && d12.verifier_vector_pointers
     @test (d10.fp16_rule, d11.fp16_rule, d12.fp16_rule) ==
           (:target_features, :target_features_bf16, :attributes)
 

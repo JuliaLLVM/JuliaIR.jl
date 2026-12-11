@@ -243,7 +243,9 @@ Differences with Julia's C++ passes:
   instead of printing them and aborting (`jlopt` prints the error and aborts, like
   `opt`). It reads the address space of vectors of pointers from their elements on
   every Julia version (the C++ pass of Julia 1.10 and 1.11 assumes scalar pointers in
-  address space casts), and names `ptrtoint` violations as Julia 1.14 does.
+  address space casts), checks vectors of pointers like pointers on every version, as
+  from Julia 1.12 on (JuliaLang/julia#54113; the C++ pass of 1.10 and 1.11 skips them in
+  stores, returns and GEPs, and crashes on an address space cast of them), and names `ptrtoint` violations as Julia 1.14 does.
 - CombineMulAdd only exists in Julia 1.10 and 1.11; for the IR of later versions it does
   nothing.
 - LowerExcHandlers declares the runtime functions and lifetime intrinsics only in
