@@ -1,10 +1,11 @@
-; How AllocOpt lays out and initializes the stack memory that replaces an allocation,
-; which changed between Julia versions (see `alloc_layout` and `alloc_initialization`).
-; The lifetime markers lost their size argument in LLVM 22.
+; How AllocOpt lays out and initializes the stack memory that replaces an allocation, on
+; the IR of every Julia version: in alignment-sized chunks, aligned like the allocation
+; but at least to 16 bytes (JuliaLang/julia#60699), and zeroed unless the allocation is
+; uninitialized (#52169, #55879). Julia 1.10 did neither; 1.11 had the old layout and
+; zeroed the memory with stores. The lifetime markers lost their size argument in LLVM 22.
 
-; RUN: %if julia-1.10 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V110,LEGACY %}
-; RUN: %if julia-1.11 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V111,LEGACY %}
-; RUN: %if julia-ge-1.12 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V112,CHUNKED %}
+; RUN: %if julia-1.10 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V110 %}
+; RUN: %if julia-ge-1.11 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V111 %}
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128-ni:10:11:12:13"
 
@@ -18,12 +19,9 @@ declare void @external(ptr)
 
 ; moved to the stack (its address escapes into a call through pointer_from_objref)
 ; CHECK-LABEL: @move(
-; LEGACY: %v = alloca [12 x i8], align 16
-; CHUNKED: %v = alloca [2 x i64], align 16
+; CHECK: %v = alloca [2 x i64], align 16
 ; CHECK: call void @llvm.lifetime.start.p0({{(i64 12, )?}}ptr %v)
-; V110-NOT: store [12 x i8]
-; V111-NEXT: store [12 x i8] zeroinitializer, ptr %v, align 1
-; V112-NEXT: call void @llvm.memset.p0.i64(ptr align 16 %v, i8 0, i64 16, i1 false)
+; CHECK-NEXT: call void @llvm.memset.p0.i64(ptr align 16 %v, i8 0, i64 16, i1 false)
 ; CHECK: store i64 %x, ptr %v, align 8
 ; CHECK: call void @external(ptr %v)
 ; CHECK-NOT: @julia.gc_alloc_obj
@@ -41,16 +39,30 @@ define i64 @move(i64 %x) {
 
 ; with call-site attributes (Julia 1.11 and later): zeroed, aligned to 32
 ; CHECK-LABEL: @move_zeroed(
-; LEGACY: %v = alloca [24 x i8], align 16
-; CHUNKED: %v = alloca [3 x i64], align 32
-; V111: store [24 x i8] zeroinitializer, ptr %v, align 1
-; V112: call void @llvm.memset.p0.i64(ptr align 32 %v, i8 0, i64 24, i1 false)
+; CHECK: %v = alloca [3 x i64], align 32
+; CHECK: call void @llvm.memset.p0.i64(ptr align 32 %v, i8 0, i64 24, i1 false)
 ; CHECK: ret i64
 define i64 @move_zeroed(i64 %x) {
   %pgcstack = call ptr @julia.get_pgcstack()
   %v = call noalias align 32 ptr addrspace(10) @julia.gc_alloc_obj(ptr %pgcstack, i64 24, ptr addrspace(10) @tag) #0
   %d = addrspacecast ptr addrspace(10) %v to ptr addrspace(11)
   store i64 %x, ptr addrspace(11) %d, align 8
+  %p = call ptr @julia.pointer_from_objref(ptr addrspace(11) %d)
+  call void @external(ptr %p)
+  %l = load i64, ptr addrspace(11) %d, align 8
+  ret i64 %l
+}
+
+; without an alignment on the allocation (as in Julia 1.10's IR), also aligned like its
+; accesses
+; CHECK-LABEL: @move_access_aligned(
+; CHECK: %v = alloca [4 x i64], align 32
+; CHECK: call void @llvm.memset.p0.i64(ptr align 32 %v, i8 0, i64 32, i1 false)
+define i64 @move_access_aligned(<4 x i64> %x) {
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %v = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %pgcstack, i64 32, ptr addrspace(10) @tag)
+  %d = addrspacecast ptr addrspace(10) %v to ptr addrspace(11)
+  store <4 x i64> %x, ptr addrspace(11) %d, align 32
   %p = call ptr @julia.pointer_from_objref(ptr addrspace(11) %d)
   call void @external(ptr %p)
   %l = load i64, ptr addrspace(11) %d, align 8
@@ -76,14 +88,10 @@ define i64 @move_uninitialized(i64 %x) {
 
 ; split into its fields
 ; CHECK-LABEL: @split(
-; LEGACY: [[A:%.*]] = alloca i64, align 8
-; LEGACY: [[B:%.*]] = alloca i32, align 4
-; CHUNKED: [[A:%.*]] = alloca i64, align 16
-; CHUNKED: [[B:%.*]] = alloca i32, align 16
-; V111: store i64 0, ptr [[A]], align 8
-; V111: store i32 0, ptr [[B]], align 4
-; V112: call void @llvm.memset.p0.i64(ptr align 16 [[A]], i8 0, i64 8, i1 false)
-; V112: call void @llvm.memset.p0.i64(ptr align 16 [[B]], i8 0, i64 4, i1 false)
+; CHECK: [[A:%.*]] = alloca i64, align 16
+; CHECK: [[B:%.*]] = alloca i32, align 16
+; CHECK: call void @llvm.memset.p0.i64(ptr align 16 [[A]], i8 0, i64 8, i1 false)
+; CHECK: call void @llvm.memset.p0.i64(ptr align 16 [[B]], i8 0, i64 4, i1 false)
 ; CHECK: store i64 %x, ptr [[A]], align 8
 ; CHECK: store i32 %y, ptr [[B]], align 4
 ; CHECK: load i64, ptr [[A]], align 8
@@ -109,8 +117,6 @@ define i64 @split(i64 %x, i32 %y) {
 ; V110: call ptr addrspace(13) @julia.gc_loaded(ptr addrspace(10) %v, ptr %p)
 ; V111: %v = alloca i64, align 16
 ; V111: call ptr addrspace(13) @julia.gc_loaded(ptr addrspace(10) null, ptr %v)
-; V112: %v = alloca i64, align 16
-; V112: call ptr addrspace(13) @julia.gc_loaded(ptr addrspace(10) null, ptr %v)
 define i64 @gc_loaded(i64 %x) {
   %pgcstack = call ptr @julia.get_pgcstack()
   %v = call noalias ptr addrspace(10) @julia.gc_alloc_obj(ptr %pgcstack, i64 8, ptr addrspace(10) @tag)

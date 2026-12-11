@@ -1,0 +1,13 @@
+--- a/alloc-opt-pass.ll
++++ b/alloc-opt-pass.ll
+@@ -78,8 +78,8 @@
+ ; CHECK-LABEL: }{{$}}
+ 
+ ; CHECK-LABEL: @legal_int_types
+-; CHECK: alloca [12 x i8]
+-; CHECK-NOT: alloca i96
++; CHECK: alloca [2 x i64], align 16
++; CHECK: call void @llvm.memset.p0.i64(ptr align 16 %var1, i8 0, i64 16, i1 false)
+ ; CHECK: ret void
+ define void @legal_int_types() {
+   %pgcstack = call ptr @julia.get_pgcstack()

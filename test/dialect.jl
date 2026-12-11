@@ -64,10 +64,6 @@ end
     @test !d13.has_cpu_supports && dm.has_cpu_supports
     @test !d13.cpu_fma_f16 && d14.cpu_fma_f16
 
-    @test (d10.alloc_initialization, d11.alloc_initialization, d12.alloc_initialization) ==
-          (:none, :store, :memset)
-    @test (d10.alloc_layout, d11.alloc_layout, d12.alloc_layout, dm.alloc_layout) ==
-          (:legacy, :legacy, :chunked, :chunked)
     @test !d10.alloc_callsite_attrs && d11.alloc_callsite_attrs
     @test !d12.alloc_bundles && d13.alloc_bundles
     @test !d13.has_gc_alloc_memory && d14.has_gc_alloc_memory

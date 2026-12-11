@@ -126,16 +126,6 @@ struct Dialect
     "Whether `julia.gc_alloc_obj` calls carry `allockind` and return alignment
     attributes at the call site (instead of only on the declaration)."
     alloc_callsite_attrs::Bool
-    "How AllocOpt initializes the stack memory of an allocation that wasn't marked
-    uninitialized: `:none` (Julia 1.10), `:store` (store zero, or a frozen `undef` for
-    allocations of unknown kind; 1.11), or `:memset` (zero it; 1.12 and later). The
-    reference slots of a split allocation (as since 1.13) and the array of references of
-    an allocation moved whole are always null-initialized."
-    alloc_initialization::Symbol
-    "The layout of the stack memory AllocOpt allocates: `:legacy` (a legal integer or a
-    byte array, aligned to a power of two up to 16; Julia 1.10 and 1.11), or `:chunked`
-    (alignment-sized integer chunks, aligned like the allocation but at least to 16)."
-    alloc_layout::Symbol
     "Whether allocations carry the `julia.gc_alloc_ptr_offsets` and
     `julia.gc_alloc_zeroinit` operand bundles (Julia 1.13.4 and later; the passes also
     accept 1.13's allocations without them)."
@@ -397,9 +387,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         mv_tables = minor == v"1.10" ? :offsets : :pointers,
         mv_autoinit = minor >= v"1.12",
         alloc_callsite_attrs = minor >= v"1.11",
-        alloc_initialization = minor == v"1.10" ? :none :
-                               minor == v"1.11" ? :store : :memset,
-        alloc_layout = minor <= v"1.11" ? :legacy : :chunked,
         alloc_bundles = minor >= v"1.13",
         has_gc_alloc_memory = minor >= v"1.14",
         has_gc_transition_bundle = minor >= v"1.12",

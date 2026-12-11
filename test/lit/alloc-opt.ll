@@ -1,7 +1,5 @@
 ; What AllocOpt does with allocations, depending on how they are used.
 
-; The checks expect the stack memory layout of Julia 1.12 and later (alloc-opt-dialects.ll
-; has the older ones).
 ; RUN: %if julia-1.14 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,MASTER %}
 ; RUN: %if julia-1.12 || julia-1.13 %{ opt -passes='function(jl-alloc-opt)' -S %s | FileCheck %s --check-prefixes=CHECK,V113 %}
 ; RUN: %if julia-1.12 || julia-1.13 %{ opt -passes='function(AllocOpt)' -S %s | FileCheck %s --check-prefixes=CHECK,V113 %}

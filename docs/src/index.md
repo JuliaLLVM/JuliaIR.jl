@@ -193,7 +193,13 @@ Differences with Julia's C++ passes:
   with one is an escape (#61131). Like 1.13's, the port also makes the `cmpxchg` and
   `atomicrmw` it moves to the slots of a split allocation non-atomic. So for 1.10 to
   1.12 IR the port removes or splits allocations that the C++ pass of those versions
-  keeps. The layout and initialization of stack memory follow the Julia version.
+  keeps. The stack memory that replaces an allocation is laid out in alignment-sized
+  integer chunks, aligned like the allocation but at least to 16 bytes (Julia 1.12.5,
+  JuliaLang/julia#60699: SROA splits it into aligned pieces; for the allocations of
+  Julia 1.10, which carry no alignment, also like the accesses to them), and zeroed with a `memset`
+  unless the allocation is marked uninitialized (Julia 1.11, #52169, which removed
+  undefined behavior from reading the bits of a new object that `new` left undefined;
+  with a `memset` since 1.12, #55879).
   For PropagateJuliaAddrspaces, lifting into the common address space of the leaves
   instead of the alloca address space (Julia 1.14), and not walking the uses of
   constant data (Julia 1.14).
