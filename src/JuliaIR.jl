@@ -1,8 +1,8 @@
 module JuliaIR
 
 using LLVM, LLVM.IR, LLVM.Build, LLVM.Passes, LLVM.Analysis
-using LLVM: API, Interop, DataLayout, bit_size, storage_size, abi_size, abi_alignment,
-            offsetof, intptr
+using LLVM: Interop, DataLayout, bit_size, storage_size, abi_size, abi_alignment, offsetof,
+            intptr
 using PrecompileTools: @setup_workload, @compile_workload
 
 include("dialect.jl")
