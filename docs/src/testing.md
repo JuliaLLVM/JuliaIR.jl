@@ -13,6 +13,18 @@ standalone LLVM, including library switching after JuliaIR has loaded. Released 
 use pinned binaries and fixture commits; nightlies use the fixtures from their build
 commit. The workflow and local comparison script read the same version manifest.
 
+The `assert` jobs run the package tests and the generated IR through the ported pipeline
+on the nightlies that Julia builds with assertions in Julia and LLVM (juliaup's
+`1.10-nightly+assert`, `1.13-nightly+assert`, `1.14-nightly+assert` and `nightly+assert`;
+there are none of 1.11 and 1.12). LLVM's assertions catch misuse of its API that the
+verifier doesn't see, such as a failing `cast<>` or an IRBuilder inserting at an invalid
+position. On master, they also run the upstream harness and the C++ comparisons; the
+nightly of a release branch has that branch's C++ passes, which may have changed since the
+release whose dialect the ports follow. The C++ comparisons leave out Julia's fixtures:
+run through other passes than the ones they test, some fail the assertions and the extra
+checks (`JL_VERIFY_PASSES`) of Julia's C++ passes, which the ports don't have. The
+standalone LLVM 23 is a release build.
+
 Exact output matching is only meaningful with the same LLVM. Differences caused by
 nondeterminism or backported improvements need narrow, documented exceptions; a passing
 verifier alone does not establish equivalence. On newer LLVM, upstream expectations are
@@ -45,6 +57,10 @@ known dialects use the newest known one. Restrict a test with
 
 A misspelled feature would skip its lines silently, so a testset checks that every
 `julia-*` feature under `test/lit` names a known version.
+
+Other features: `llvm-ge-N` for LLVM N or later, `julia-llvm` when the passes run on
+Julia's own LLVM (where Julia's C++ passes are available), and `asserts` when that LLVM
+has assertions enabled (an assert build of Julia; unknown for a standalone library).
 
 Set `JULIAIR_LEDGER` to a file to record which ports ran. Each invocation appends its
 process ID, `pass`, pass name, Julia version and LLVM version. `jlopt` also records the
@@ -206,7 +222,12 @@ julia --project=test test/compatibility/run.jl corpus
 ```
 
 `corpus.jl` obtains IR from the running Julia. The compatibility driver runs the ports'
-whole pipeline at levels 0 through 3 and verifies the results. It restores the source
+whole pipeline at levels 0 through 3 and verifies the results. A lowering port that does
+nothing still leaves valid IR, so the driver also checks that nothing uses a `julia.*`
+pseudo-function afterwards: Julia's pipeline lowers all of them at every level, such as
+the allocations, write barriers and GC frames of LateLowerGCFrame and FinalLowerGC
+(`julia.gc_alloc_obj`, `julia.write_barrier`, `julia.push_gc_frame`), LowerPTLS's
+`julia.get_pgcstack` and CPUFeatures' `julia.cpu.*`. It restores the source
 data layout after parsing, as required when carrying Julia IR to a newer LLVM. CI
 creates the corpus before selecting standalone LLVM, keeping input generation separate
 from processing it.

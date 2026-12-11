@@ -31,6 +31,20 @@ function source_layout(ir::String)
     return m[1]
 end
 
+# Julia's pipeline lowers all pseudo-functions of its IR (`julia.*`) at every level: the GC
+# intrinsics in LateLowerGCFrame and FinalLowerGC, `julia.get_pgcstack` in LowerPTLS,
+# `julia.cpu.*` in CPUFeatures, `julia.atomicmodify.*` in ExpandAtomicModify, and so on. One
+# that is still used afterwards means that a lowering port did nothing, which leaves IR that
+# the verifier accepts.
+function check_lowered(mod::LLVM.Module)
+    for f in mod.functions
+        name = LLVM.name(f)
+        startswith(name, "julia.") && !isempty(f.uses) &&
+            error("$name is still used after the pipeline")
+    end
+    return nothing
+end
+
 function check_pipeline(ir::String, level::Int)
     layout = source_layout(ir)
     @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, ir) begin
@@ -40,6 +54,7 @@ function check_pipeline(ir::String, level::Int)
         verify(mod)
         JuliaIR.optimize!(mod; ports=true, level)
         verify(mod)
+        check_lowered(mod)
     end
     return nothing
 end
