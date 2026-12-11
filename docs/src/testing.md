@@ -13,16 +13,17 @@ standalone LLVM, including library switching after JuliaIR has loaded. Released 
 use pinned binaries and fixture commits; nightlies use the fixtures from their build
 commit. The workflow and local comparison script read the same version manifest.
 
-The `assert` jobs run the package tests, the C++ comparisons on the generated IR and
-JuliaIR's own inputs, and the generated IR through the ported pipeline, on the nightlies
-that Julia builds with assertions in Julia and LLVM (juliaup's `1.10-nightly+assert`,
-`1.13-nightly+assert`, `1.14-nightly+assert` and `nightly+assert`; there are none of 1.11
-and 1.12). LLVM's assertions catch misuse of its API that the verifier doesn't see, such
-as a failing `cast<>` or an IRBuilder inserting at an invalid position. The upstream
-harness, which insists on the pinned release of a release branch, runs on master only.
-The C++ comparisons leave out Julia's fixtures: run through other passes than the ones
-they test, some fail the assertions and the extra checks (`JL_VERIFY_PASSES`) of Julia's
-C++ passes, which the ports don't have. The standalone LLVM 23 is a release build.
+The `assert` jobs run the package tests and the generated IR through the ported pipeline
+on the nightlies that Julia builds with assertions in Julia and LLVM (juliaup's
+`1.10-nightly+assert`, `1.13-nightly+assert`, `1.14-nightly+assert` and `nightly+assert`;
+there are none of 1.11 and 1.12). LLVM's assertions catch misuse of its API that the
+verifier doesn't see, such as a failing `cast<>` or an IRBuilder inserting at an invalid
+position. On master, they also run the upstream harness and the C++ comparisons; the
+nightly of a release branch has that branch's C++ passes, which may have changed since the
+release whose dialect the ports follow. The C++ comparisons leave out Julia's fixtures:
+run through other passes than the ones they test, some fail the assertions and the extra
+checks (`JL_VERIFY_PASSES`) of Julia's C++ passes, which the ports don't have. The
+standalone LLVM 23 is a release build.
 
 Exact output matching is only meaningful with the same LLVM. Differences caused by
 nondeterminism or backported improvements need narrow, documented exceptions; a passing

@@ -131,8 +131,9 @@ jobs:
           for project in test test/differential; do
             julia --project="$project" -e 'using Pkg; VERSION < v"1.12" && Pkg.develop(path=pwd()); Pkg.instantiate()'
           done
-      # The upstream harness only accepts the pinned release of a release branch, so it runs
-      # on master alone, with the fixtures of the nightly's commit.
+      # A nightly of a release branch has the C++ passes of its branch, which may have
+      # changed since the release whose dialect the ports follow, so only compare the ports
+      # with Julia on master (with the fixtures of the nightly's commit).
       - name: Determine the fixture commit
         if: matrix.version == 'nightly'
         id: fixtures
@@ -149,13 +150,14 @@ jobs:
       - name: Check upstream expectations against the ports
         if: matrix.version == 'nightly'
         run: julia --project=test test/upstream/run.jl julia-src
+      - name: Generate the IR corpus
+        run: julia --project=test/differential test/differential/corpus.jl corpus
       # Not on Julia's fixtures: written for particular passes, some of them fail assertions or
       # the extra checks of Julia's C++ passes in assert builds (`JL_VERIFY_PASSES`, which the
       # ports don't have) when the comparison runs them through other passes or the pipeline.
       - name: Compare the ports with Julia's C++ passes
-        run: |
-          julia --project=test/differential test/differential/corpus.jl corpus
-          julia --project=test/differential test/differential/run.jl --quiet --out differential corpus test/differential/inputs
+        if: matrix.version == 'nightly'
+        run: julia --project=test/differential test/differential/run.jl --quiet --out differential corpus test/differential/inputs
       - name: Process the generated IR with the ported pipeline
         run: julia --project=test test/compatibility/run.jl corpus
       - uses: actions/upload-artifact@v7
