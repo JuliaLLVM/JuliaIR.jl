@@ -148,21 +148,20 @@ function lower_push_gc_frame!(p::FinalLowerGC, target::Instruction)
     builder = p.builder
     gcframe, n = target.arguments
     nroots = Int(limited_value(n::LLVM.ConstantInt))
-    names = p.dialect.gc_names
     T_int32 = LLVM.Int32Type()
     T_ptr = LLVM.PointerType(AS_GENERIC)
     align = pointer_align(p.gc)
     position_for!(p, target; after=p.dialect.gc_final_debugloc_next)
     nroots_addr = inbounds_gep!(builder, p.gc.T_prjlvalue, gcframe, [ConstantInt(T_int32, 0)],
-                                names ? "frame.nroots" : "")
+                                "frame.nroots")
     # `JL_GC_ENCODE_PUSHARGS`
     store = store!(builder, ConstantInt(p.gc.T_size, nroots << 2), nroots_addr; align)
     store.metadata[LLVM.MD_tbaa] = tbaa_tags(p.gc).gcframe
     # The C++ builds these in separate store arguments, whose evaluation order varies
     # between compilers. Either order is valid: the load and address are independent.
     prev_addr = inbounds_gep!(builder, p.gc.T_prjlvalue, gcframe, [ConstantInt(T_int32, 1)],
-                              names ? "frame.prev" : "")
-    prev = load!(builder, T_ptr, p.pgcstack, names ? "task.gcstack" : ""; align)
+                              "frame.prev")
+    prev = load!(builder, T_ptr, p.pgcstack, "task.gcstack"; align)
     store = store!(builder, prev, prev_addr; align)
     store.metadata[LLVM.MD_tbaa] = tbaa_tags(p.gc).gcframe
     store!(builder, gcframe, p.pgcstack; align)
@@ -177,8 +176,7 @@ function lower_pop_gc_frame!(p::FinalLowerGC, target::Instruction)
     position_for!(p, target)
     prev_addr = inbounds_gep!(builder, p.gc.T_prjlvalue, gcframe,
                               [ConstantInt(LLVM.Int32Type(), 1)])
-    prev = load!(builder, p.gc.T_prjlvalue, prev_addr, p.dialect.gc_names ? "frame.prev" : "";
-                 align)
+    prev = load!(builder, p.gc.T_prjlvalue, prev_addr, "frame.prev"; align)
     prev.metadata[LLVM.MD_tbaa] = tbaa_tags(p.gc).gcframe
     store = store!(builder, prev, p.pgcstack; align)
     store.metadata[LLVM.MD_tbaa] = tbaa_tags(p.gc).gcframe

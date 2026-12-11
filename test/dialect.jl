@@ -92,7 +92,7 @@ end
     @test !d11.gc_slot_resets && d12.gc_slot_resets && d12.gc_prologue_store_elision
     @test d11.gc_root_allocas_first && !d12.gc_root_allocas_first
     @test !d12.gc_stack_argument && d13.gc_stack_argument
-    @test !d10.gc_names && d11.gc_names && !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
+    @test !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
     @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag

@@ -56,7 +56,7 @@ versions are fields of `JuliaIR.Dialect`:
 | null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
 | allocas of single tracked pointers placed first | yes | yes | no | no | no | no |
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
-| names (`jlcallframe`, `gc_slot_addr`, `.tag_addr`, `.tag`), volatile tag loads | no | yes | yes | yes | yes | yes |
+| volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
 | type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.14.0-beta2 on, JuliaLang/julia#65204) | yes | yes | yes | yes | up to 1.14.0-beta1 | no |
 | `allocsize` on `julia.gc_alloc_bytes` (the type tag precedes the pointer it returns, JuliaLang/julia#65504) | yes | yes | yes | yes | yes | no |
@@ -207,6 +207,8 @@ tests record the resulting differences for those versions
   LLVM's MachineSinking quadratic; and on Julia 1.12 and later, which reset the slots of
   values that died, adjacent slots that die at the same safepoint are reset together,
   with a `memset` for four or more, at the safepoint's debug location.
+- Julia 1.11: the values that the pass creates are named (`jlcallframe`, `gc_slot_addr`,
+  `.tag_addr`, `.tag`); nothing looks these names up.
 
 Fixes and features of later Julia versions that are applied to the IR of every version
 (none of them changes the output on IR that the older C++ pass handles):

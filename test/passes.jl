@@ -194,8 +194,7 @@ end
             }""") begin
         run!(JuliaIR.LateLowerGCPass(; ports=true), mod)
         @test !occursin("julia.typeof(", string(mod.functions["f"]))
-        tag = dialect.gc_names ? "%obj.tag" : "%[0-9]+"
-        @test occursin(Regex("and i64 $tag, -16"), string(mod.functions["f"]))
+        @test occursin("and i64 %obj.tag, -16", string(mod.functions["f"]))
     end
 
     # lowering an allocation needs runtime facts: given as pass options, or the running

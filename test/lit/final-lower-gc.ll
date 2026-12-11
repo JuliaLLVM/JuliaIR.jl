@@ -6,7 +6,7 @@
 ; builds), so their offsets and sizes are matched with patterns.
 
 ; RUN: split-file %s %t
-; RUN: opt -passes=FinalLowerGC -S %t/frames.ll | FileCheck %t/frames.ll --check-prefixes=CHECK,%if julia-1.10 %{V110%} %else %{NAMES%},%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}
+; RUN: opt -passes=FinalLowerGC -S %t/frames.ll | FileCheck %t/frames.ll --check-prefixes=CHECK,%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}
 ; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NEXT%}
 ; RUN: %if julia-1.10 %{ opt -passes=FinalLowerGC -S %t/alloc-1.10.ll | FileCheck %t/alloc-1.10.ll %}
 ; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%},%if julia-ge-1.15 %{UNSIZED%} %else %{TYPED-ALLOCSIZE%} %}
@@ -43,20 +43,15 @@ declare void @julia.queue_gc_root(ptr addrspace(10))
 declare void @use(ptr)
 
 ; the frame is zeroed by a non-volatile memset with the frame's TBAA tag (Julia 1.14's
-; fix, adopted for every version); its names are Julia 1.11's
+; fix, adopted for every version); its values are named as from Julia 1.11 on
 ; CHECK-LABEL: @frame(
 ; CHECK: %gcframe = alloca ptr addrspace(10), i32 4, align 16
 ; CHECK-NEXT: call void @llvm.memset.p0.i64(ptr align 16 %gcframe, i8 0, i64 32, i1 false), !tbaa [[GCFRAME:![0-9]+]]
-; V110-NEXT: [[NROOTS:%[0-9]+]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 0
-; V110-NEXT: store i64 8, ptr [[NROOTS]], align 8, !tbaa [[GCFRAME]]
-; V110-NEXT: [[PREV:%[0-9]+]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 1
-; V110-NEXT: [[TASK:%[0-9]+]] = load ptr, ptr %pgcstack, align 8
-; V110-NEXT: store ptr [[TASK]], ptr [[PREV]], align 8, !tbaa [[GCFRAME]]
-; NAMES-NEXT: %frame.nroots = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 0
-; NAMES-NEXT: store i64 8, ptr %frame.nroots, align 8, !tbaa [[GCFRAME]]
-; NAMES-NEXT: %frame.prev = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 1
-; NAMES-NEXT: %task.gcstack = load ptr, ptr %pgcstack, align 8
-; NAMES-NEXT: store ptr %task.gcstack, ptr %frame.prev, align 8, !tbaa [[GCFRAME]]
+; CHECK-NEXT: %frame.nroots = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 0
+; CHECK-NEXT: store i64 8, ptr %frame.nroots, align 8, !tbaa [[GCFRAME]]
+; CHECK-NEXT: %frame.prev = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 1
+; CHECK-NEXT: %task.gcstack = load ptr, ptr %pgcstack, align 8
+; CHECK-NEXT: store ptr %task.gcstack, ptr %frame.prev, align 8, !tbaa [[GCFRAME]]
 ; CHECK-NEXT: store ptr %gcframe, ptr %pgcstack, align 8
 ; slots are addressed in bytes from Julia 1.15 on, which only lowers constant indices
 ; POINTERS-NEXT: %slot = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 3
@@ -65,8 +60,7 @@ declare void @use(ptr)
 ; CHECK-NEXT: %dynamic = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[INDEX]]
 ; CHECK: load volatile i64, ptr %page, align 8
 ; CHECK-NEXT: [[PREVADDR:%[0-9]+]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 1
-; V110-NEXT: [[PREV:%[0-9]+]] = load ptr addrspace(10), ptr [[PREVADDR]], align 8, !tbaa [[GCFRAME]]
-; NAMES-NEXT: [[PREV:%frame.prev[0-9]*]] = load ptr addrspace(10), ptr [[PREVADDR]], align 8, !tbaa [[GCFRAME]]
+; CHECK-NEXT: [[PREV:%frame.prev[0-9]*]] = load ptr addrspace(10), ptr [[PREVADDR]], align 8, !tbaa [[GCFRAME]]
 ; CHECK-NEXT: store ptr addrspace(10) [[PREV]], ptr %pgcstack, align 8, !tbaa [[GCFRAME]]
 ; CHECK-NEXT: ret void
 define void @frame(ptr %page, i32 %i) {

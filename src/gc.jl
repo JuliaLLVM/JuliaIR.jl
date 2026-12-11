@@ -469,15 +469,14 @@ end
 
 # the address of the type tag of an object: the word before it (`EmitTagPtr`)
 function emit_tag_ptr!(g::GCCodegen, t::LLVMType, @nospecialize(v::Value))
-    name = g.dialect.gc_names ? LLVM.name(v) * ".tag_addr" : ""
-    return inbounds_gep!(g.builder, t, v, [ConstantInt(g.T_size, -1)], name)
+    return inbounds_gep!(g.builder, t, v, [ConstantInt(g.T_size, -1)],
+                         LLVM.name(v) * ".tag_addr")
 end
 
 # a load of the type tag of an object (`EmitLoadTag`)
 function emit_load_tag!(g::GCCodegen, @nospecialize(v::Value))
     addr = emit_tag_ptr!(g, g.T_size, v)
-    name = g.dialect.gc_names ? LLVM.name(v) * ".tag" : ""
-    load = load!(g.builder, g.T_size, addr, name; align=pointer_align(g),
+    load = load!(g.builder, g.T_size, addr, LLVM.name(v) * ".tag"; align=pointer_align(g),
                  ordering=LLVM.AtomicOrdering.Unordered,
                  volatile=g.dialect.gc_tag_load_volatile)
     load.metadata[LLVM.MD_tbaa] = tbaa_tags(g).tag

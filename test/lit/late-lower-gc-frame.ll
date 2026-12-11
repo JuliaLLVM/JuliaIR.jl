@@ -47,8 +47,8 @@ declare void @ext(ptr)
 ; CHECK-LABEL: @alloc(
 ; V110: %ptls_field = getelementptr inbounds ptr, ptr %task, i64 16
 ; V110: %v = call ptr addrspace(10) @julia.gc_alloc_bytes(ptr %ptls_load, i64 8)
-; V110-NEXT: [[TAGADDR:%[0-9]+]] = getelementptr inbounds ptr addrspace(10), ptr addrspace(10) %v, i64 -1
-; V110-NEXT: store atomic ptr addrspace(10) @tag, ptr addrspace(10) [[TAGADDR]] unordered, align 8
+; V110-NEXT: %v.tag_addr = getelementptr inbounds ptr addrspace(10), ptr addrspace(10) %v, i64 -1
+; V110-NEXT: store atomic ptr addrspace(10) @tag, ptr addrspace(10) %v.tag_addr unordered, align 8
 ; V111: %ptls_field = getelementptr inbounds ptr, ptr %task, i64 16
 ; V112: %ptls_field = getelementptr inbounds i8, ptr %task, i32 168
 ; V113: %ptls_field = getelementptr inbounds i8, ptr %task, i32 168
@@ -145,7 +145,7 @@ top:
 
 ; typeof: the tag load is volatile from Julia 1.11 on
 ; CHECK-LABEL: @typeof(
-; V110: [[TAG:%[0-9]+]] = load atomic i64, ptr addrspace(10) {{%[0-9]+}} unordered, align 8
+; V110: %x.tag = load atomic i64, ptr addrspace(10) %x.tag_addr unordered, align 8
 ; V111: %x.tag = load atomic volatile i64, ptr addrspace(10) %x.tag_addr unordered, align 8
 ; CHECK: and i64 {{%.*}}, -16
 define ptr addrspace(10) @typeof(ptr addrspace(10) %x) {

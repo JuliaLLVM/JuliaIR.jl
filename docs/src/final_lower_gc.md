@@ -55,7 +55,6 @@ versions are fields of `JuliaIR.Dialect`:
 | Julia's pass | module pass | function pass | function pass | function pass | function pass | function pass |
 | runtime functions declared | in every module | in modules with a function with a GC stack | same | in modules that use a GC intrinsic | same | same, also the `_reset_safe` variants |
 | frame code placed | after the intrinsics, with the next instruction's debug location | at the intrinsics, with their debug locations | same | same | same | same |
-| names (`frame.nroots`, `frame.prev`, `task.gcstack`) | no | yes | yes | yes | yes | yes |
 | pool allocator | `ijl_gc_pool_alloc(ptls, offset, osize)` | `ijl_gc_pool_alloc_instrumented(ptls, offset, osize, tag)` | `ijl_gc_small_alloc(ptls, offset, osize, tag)` | same | same | same |
 | big-object allocator | `ijl_gc_big_alloc(ptls, size)` | `ijl_gc_big_alloc_instrumented(ptls, size, tag)` | `ijl_gc_big_alloc(ptls, size, tag)` | same | same | same |
 | typed allocator | `ijl_gc_alloc_typed(ptls, size, null)` | `ijl_gc_alloc_typed(ptls, size, tag)` | same | same | same | same |
@@ -87,6 +86,9 @@ precompiled package.
 
 Fixes of later Julia versions, applied to the IR of every version:
 
+- Julia 1.11: the values that the pass creates are named (`frame.nroots`, `frame.prev`,
+  `task.gcstack`); nothing looks these names up, so Julia 1.10's unnamed values are not
+  reproduced.
 - Julia 1.14 and later: the frame is zeroed by a non-volatile `memset` with the frame's
   TBAA tag (JuliaLang/julia#62061). Julia 1.10 to 1.13 pass that tag as the `memset`'s
   volatility flag by mistake, so their `memset` is volatile and has no TBAA tag, which

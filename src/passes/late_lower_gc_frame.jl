@@ -1565,10 +1565,6 @@ function color_roots(S::State)
 end
 
 
-slot_name(p::LateLowerGCFrame, prefix::String, slot::Integer) =
-    p.dialect.gc_names ? string(prefix, slot) : ""
-
-
 ## root placement
 
 # the values live in from all predecessors, at their last safepoint
@@ -1614,7 +1610,7 @@ function place_gc_frame_store!(p::LateLowerGCFrame, S::State, r::Int, min_color_
                                insert_before::Instruction)
     slot = colors[r+1] + min_color_root
     position_before!(p.builder, insert_before; debug=false)
-    slot_address = gc_frame_slot!(p, gcframe, slot, slot_name(p, "gc_slot_addr_", slot))
+    slot_address = gc_frame_slot!(p, gcframe, slot, "gc_slot_addr_$slot")
     val = get_ptr_for_number(p, S, r, insert_before)
     @assert LLVM.value_type(val) == p.gc.T_prjlvalue
     position_before!(p.builder, insert_before; debug=false)
@@ -1626,7 +1622,7 @@ function place_gc_frame_reset!(p::LateLowerGCFrame, slot::Int, count::Int,
                                gcframe::Instruction, insert_before::Instruction)
     # with the safepoint's debug location (an `IRBuilder` at it, as from Julia 1.14 on)
     position_before!(p.builder, insert_before; debug=true)
-    slot_address(slot) = gc_frame_slot!(p, gcframe, slot, slot_name(p, "gc_slot_addr_", slot))
+    slot_address(slot) = gc_frame_slot!(p, gcframe, slot, "gc_slot_addr_$slot")
     if count >= 4
         ptrsize = pointer_size(p.gc)
         memset!(p.builder, slot_address(slot), ConstantInt(LLVM.Int8Type(), 0),
@@ -1825,7 +1821,7 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
             position!(builder, LLVM.before(si))
             builder.debug_location = nothing
             slot_address = gc_frame_slot!(p, gcframe, alloca_slot - GC_FRAME_HEADER_SLOTS,
-                                          slot_name(p, "gc_slot_addr", alloca_slot - GC_FRAME_HEADER_SLOTS))
+                                          "gc_slot_addr$(alloca_slot - GC_FRAME_HEADER_SLOTS)")
             elem = maybe_extract_scalar(p, S, (base, is_pointer_value(base) ? -1 : i), si)
             @assert LLVM.value_type(elem) == p.gc.T_prjlvalue
             position_before!(builder, si; debug=false)
@@ -2463,7 +2459,7 @@ function cleanup_ir!(p::LateLowerGCFrame, S::Union{Nothing,State})
     # one array for the arguments of every jlcall, since LLVM would merge them anyway
     position_before!(p.builder, first(entry.instructions); debug=false)
     frame = array_alloca!(p.builder, p.gc.T_prjlvalue, ConstantInt(LLVM.Int32Type(), 0),
-                          p.dialect.gc_names ? "jlcallframe" : "")
+                          "jlcallframe")
     maxframeargs = Ref(0)
     write_barriers = Instruction[]
     for bb in collect(f.blocks)

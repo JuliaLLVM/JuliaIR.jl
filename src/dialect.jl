@@ -208,9 +208,6 @@ struct Dialect
     "Whether an argument with the `gcstack` attribute provides the GC stack (Julia 1.13
     and later; before, only a `julia.get_pgcstack` call in the entry block)."
     gc_stack_argument::Bool
-    "Whether the values that GC lowering creates are named (`jlcallframe`,
-    `gc_slot_addr`, `.tag_addr`, ...; Julia 1.11 and later)."
-    gc_names::Bool
     "Whether loads of type tags are volatile (Julia 1.11 and later)."
     gc_tag_load_volatile::Bool
     "Whether `julia.gc_alloc_bytes` takes the type tag as an argument and carries the
@@ -443,7 +440,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_prologue_store_elision = minor >= v"1.12",
         gc_root_allocas_first = minor <= v"1.11",
         gc_stack_argument = minor >= v"1.13",
-        gc_names = minor >= v"1.11",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
         gc_alloc_sets_tag = since(v"1.15", v"1.14.0-beta2"),
