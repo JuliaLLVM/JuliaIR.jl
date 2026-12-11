@@ -154,7 +154,7 @@ end
             @test LLVM.abi_alignment(dl, ty) == t.align
             # the lowering of the type, rebuilt in this library, is the carried one
             T = CrossingCorpus.TYPES[i][1]
-            @test JuliaIR.llvm_type(T) == ty
+            @test convert(LLVMType, T) == ty
         end
         optimize!(mod)
         for (i, t) in enumerate(types)

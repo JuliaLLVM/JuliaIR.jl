@@ -9,8 +9,7 @@ package name refers to that dialect, not to Julia's own SSA IR.
 The passes are ports of the C++ passes in Julia's `src/llvm-*.cpp` (and of the pipeline
 in `src/pipeline.cpp` that runs them), written against
 [LLVM.jl](https://github.com/JuliaLLVM/LLVM.jl)'s custom-pass API, so that they work on
-any LLVM library. JuliaIR also lowers Julia types to LLVM types in a context of any
-library (see [Type lowering](type_lowering.md)).
+any LLVM library.
 
 ## Why
 
@@ -37,7 +36,7 @@ produced the IR, with the intentional differences listed below.
   (`Context(; opaque_pointers=true)`), which upgrades it.
 - **Julia's stock GC.** MMTk builds are not supported.
 
-JuliaIR.jl is not registered yet. It needs LLVM.jl 10.7 or later.
+JuliaIR.jl is not registered yet. It needs LLVM.jl 10.9 or later.
 
 ## Using the passes
 
@@ -176,9 +175,10 @@ C++ passes derive from the module, like whether `setjmp` takes a `savemask` argu
 (not for a Windows triple), the ports derive from it too. See
 [Runtime facts](runtime.md) for what these facts are and how they are read.
 
-Besides the passes, JuliaIR.jl ports how Julia's code generator lowers Julia types to LLVM
-types, for code that builds Julia's IR in contexts of another LLVM library; see
-[Type lowering](type_lowering.md).
+Besides the passes, JuliaIR.jl ports how Julia's calling convention passes values of each
+type, and checks whether a data layout lays out Julia's types like Julia, for code that
+builds Julia's IR in contexts of another LLVM library (LLVM.jl's `LLVM.Interop` lowers the
+types themselves); see [Type lowering](type_lowering.md).
 
 Differences with Julia's C++ passes:
 

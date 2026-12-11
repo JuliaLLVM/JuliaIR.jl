@@ -12,8 +12,7 @@
 [codecov-url]: https://codecov.io/gh/JuliaLLVM/JuliaIR.jl
 
 JuliaIR.jl provides Julia's LLVM passes, optimization pipeline and IR dialect on any LLVM
-library, not only the one Julia bundles, and lowers Julia types to LLVM types in a context
-of any library. It ports Julia's C++ passes to Julia using
+library, not only the one Julia bundles. It ports Julia's C++ passes to Julia using
 [LLVM.jl](https://github.com/JuliaLLVM/LLVM.jl)'s custom-pass API, and picks Julia's C++
 pass or the port depending on the library. The passes operate on *Julia's LLVM IR dialect*: GC pointers in
 address spaces 10 to 13, intrinsics such as `julia.gc_alloc_obj`, and Julia-specific
@@ -30,7 +29,7 @@ Intentional differences are documented for each pass.
 
 Every pass of Julia's optimization pipelines, Julia 1.10 to 1.15, is ported (see the
 table on the documentation's home page), and the pipeline itself is rebuilt from the
-ports for each Julia version. The package is not registered yet; it needs LLVM.jl 10.7 or
+ports for each Julia version. The package is not registered yet; it needs LLVM.jl 10.9 or
 later.
 
 ## What is supported

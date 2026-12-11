@@ -7,32 +7,30 @@ object (`ptr addrspace(10)`, a "boxed" value), and a type without data like `Not
 becomes `void`. Code that works with the IR Julia generates, like GPUCompiler's argument
 handling and kernel state, has to build the same types.
 
-Julia's code generator (`jl_type_to_llvm`) only creates types in a context of Julia's own
-LLVM library. [`JuliaIR.llvm_type(T)`](@ref JuliaIR.llvm_type) works in a context of any
-library: for another library, such as a standalone build of a newer LLVM, it lowers the
-type in a temporary context of Julia's LLVM and rebuilds the result in the active context
-(the types Julia lowers to are all literal types: integers, floating-point types,
-pointers, arrays, vectors and literal structs).
+LLVM.jl's `LLVM.Interop` lowers Julia types the way Julia's code generator does:
+`convert(LLVMType, T)` gives the LLVM type of values of type `T` in the active context
+(boxed types are an error unless `allow_boxed=true`), `LLVM.Interop.isboxed(T)` whether
+`T` is lowered to a box, and `LLVM.Interop.isghosttype(T)` whether it is lowered to
+`void`. They work in a context of any LLVM library, such as a standalone build of a newer
+LLVM: Julia's code generator lowers the type with Julia's LLVM, and the result is rebuilt
+in the active context. In a context with typed pointers (as Julia 1.10 and 1.11 create by
+default), the pointers of a lowered type can only be rebuilt if Julia's LLVM uses typed
+pointers as well (LLVM 16 or older).
 
 ```julia
-using LLVM, JuliaIR
+using LLVM, LLVM.Interop
 @dispose ctx=Context(; opaque_pointers=true) begin
-    JuliaIR.llvm_type(Tuple{Int8,Int64})               # { i8, i64 }
-    JuliaIR.llvm_type(Vector{Int}; allow_boxed=true)   # ptr addrspace(10)
+    convert(LLVMType, Tuple{Int8,Int64})               # { i8, i64 }
+    convert(LLVMType, Vector{Int}; allow_boxed=true)   # ptr addrspace(10)
 end
-JuliaIR.isboxed(Vector{Int})                           # true
-JuliaIR.isghosttype(Nothing)                           # true
+LLVM.Interop.isboxed(Vector{Int})                      # true
+LLVM.Interop.isghosttype(Nothing)                      # true
 ```
 
-## Entry points
-
+JuliaIR adds what LLVM.jl doesn't have: how Julia's calling convention passes values of
+a type, and whether LLVM lays out the lowered types like Julia under a given data layout.
 The functions are not exported:
 
-- [`JuliaIR.llvm_type(T)`](@ref JuliaIR.llvm_type): the LLVM type of values of type `T`,
-  in the active context, like LLVM.jl's `convert(LLVMType, T)`; boxed types are an error
-  unless `allow_boxed=true`.
-- [`JuliaIR.isboxed(T)`](@ref JuliaIR.isboxed): whether `T` is lowered to a box.
-- [`JuliaIR.isghosttype(T)`](@ref JuliaIR.isghosttype): whether `T` is lowered to `void`.
 - [`JuliaIR.deserves_argbox(T)`](@ref JuliaIR.deserves_argbox),
   [`deserves_retbox`](@ref JuliaIR.deserves_retbox),
   [`deserves_stack`](@ref JuliaIR.deserves_stack) and
@@ -43,15 +41,12 @@ The functions are not exported:
 - [`JuliaIR.check_layout(T, dl)`](@ref JuliaIR.check_layout): a diagnostic that compares
   Julia's layout of `T` with the layout of its LLVM type under a data layout (below).
 
-In a context with typed pointers (as Julia 1.10 and 1.11 create by default), the pointers
-of a lowered type can only be rebuilt if Julia's LLVM uses typed pointers as well (LLVM
-16 or older).
-
 ## How Julia lowers types
 
-The lowering reads the layout that the running Julia computed for each type (field
-offsets and sizes, which fields are references, how inline unions are stored), never a
-data layout, so its results describe values of the running Julia. In order:
+`check_layout` follows these rules to match the fields of a type with the elements of its
+LLVM type. The lowering reads the layout that the running Julia computed for each type
+(field offsets and sizes, which fields are references, how inline unions are stored),
+never a data layout, so its results describe values of the running Julia. In order:
 
 1. `Union{}` lowers to `void`, and so do the types Julia treats as its aliases (see the
    table below).
@@ -69,18 +64,20 @@ data layout, so its results describe values of the running Julia. In order:
    data, then the byte that selects the member (preceded by an empty array of vectors when
    the union is aligned more than Julia's `MAX_ALIGN`). A `VecElement` becomes its
    element; a tuple of identical `VecElement`s whose primitive element has a power-of-two
-   byte size becomes an LLVM vector (`NTuple{3,VecElement{Float32}}` is `<3 x float>`);
-   fields that all have the
+   byte size (and, from Julia 1.14 on, as many bits as those bytes hold) becomes an LLVM
+   vector (`NTuple{3,VecElement{Float32}}` is `<3 x float>`); fields that all have the
    same LLVM type become an array, everything else a literal struct.
 
 ### Differences between Julia versions
 
-The dialect of the running Julia ([`JuliaIR.Dialect`](@ref)) describes what changed:
+The lowering changed between Julia versions. The dialect of the running Julia
+([`JuliaIR.Dialect`](@ref)) describes the change that the calling-convention queries
+depend on (`boxes_kinds`):
 
 | | 1.10, 1.11 | 1.12, 1.13 | 1.14 and later |
 |---|---|---|---|
-| `Ptr{T}` (`cpointer_type`) | integer (`i64`) | `ptr` | `ptr` |
-| aliases of `Union{}` (`bottom_aliases`) | none | `typeof(Union{})`, `Type{Union{}}` | `typeof(Union{})`, `Type{Union{}}` (a `Core.TypeEq`) |
+| `Ptr{T}` | integer (`i64`) | `ptr` | `ptr` |
+| aliases of `Union{}` | none | `typeof(Union{})`, `Type{Union{}}` | `typeof(Union{})`, `Type{Union{}}` (a `Core.TypeEq`) |
 | kinds (`boxes_kinds`): `DataType`, `Union`, `UnionAll`, `Core.TypeEq`, ... | lowered by their fields (`Union` is `[2 x ptr addrspace(10)]`) | same | boxed |
 
 Other differences follow from what the running Julia has, not from the dialect:
@@ -123,11 +120,7 @@ For the GPU data layouts in the tests, some types diverge. Consumers must accoun
 
 ## Testing
 
-The package tests compare `llvm_type`, `isboxed` and `isghosttype` with Julia's
-`jl_type_to_llvm` for a corpus of types that covers every rule, together with the
-rebuilding of the result in another context; check the calling-convention queries
-against how functions that Julia compiles receive each argument type, and `check_layout`
-against the running Julia's data layout and the GPU data layouts above (pinning the
-divergences). Julia's own types, carried in bitcode into another context, compare equal to
-the rebuilt ones there; with `JULIAIR_TEST_LIBRARY`, that context belongs to another LLVM
-library.
+The package tests check the calling-convention queries against how functions that Julia
+compiles receive each argument type of a corpus that covers every lowering rule, and
+`check_layout` against the running Julia's data layout and the GPU data layouts above
+(pinning the divergences). LLVM.jl tests the lowering itself.

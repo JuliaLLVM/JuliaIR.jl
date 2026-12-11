@@ -113,10 +113,7 @@ end
     @test !d11.gc_declare_small_alloc && d12.gc_declare_small_alloc
     @test !d13.gc_fresh_barrier_elision && d14.gc_fresh_barrier_elision
 
-    # type lowering
-    @test (d11.cpointer_type, d12.cpointer_type) == (:integer, :pointer)
-    @test map(d -> d.bottom_aliases, (d11, d12, d13, dm)) ==
-          (:bottom, :typeofbottom_super, :typeofbottom_super, :some_type)
+    # calling convention
     @test !d13.boxes_kinds && dm.boxes_kinds
 
     # FinalLowerGC
