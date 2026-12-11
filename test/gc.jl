@@ -267,8 +267,9 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     out = llgcf(memory(X86_64, 32, 4, true), v"1.13", facts64)
     @test has(out, r"^%mem = call ptr addrspace\(10\) @julia.gc_alloc_memory\(")
 
-    # From Julia 1.14 on, the slot address of a rooted alloca is computed in the blocks that
-    # use it; the entry block's stays for the debug information that refers to it
+    # The slot address of a rooted alloca is computed in the blocks that use it, on every
+    # version (as from Julia 1.14 on, JuliaLang/julia#64681); the entry block's stays for
+    # the debug information that refers to it
     local_slot = """
         $X86_64
         declare ptr @julia.get_pgcstack()
@@ -305,8 +306,8 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     out = llgcf(local_slot, v"1.14", facts64)
     @test any(l -> occursin(slot, l), in_use_block(out))
     @test occursin(r"(#dbg_declare\(|@llvm\.dbg\.declare\(metadata )ptr %local\d*,", out)
-    out = llgcf(local_slot, v"1.13", facts64)
-    @test !any(l -> occursin(slot, l), in_use_block(out))
+    out = llgcf(local_slot, v"1.11", facts64)
+    @test any(l -> occursin(slot, l), in_use_block(out))
     @test occursin(r"(#dbg_declare\(|@llvm\.dbg\.declare\(metadata )ptr %local\d*,", out)
     # also through a `DIArgList`
     arglist = replace(local_slot,

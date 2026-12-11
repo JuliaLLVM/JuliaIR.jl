@@ -1624,8 +1624,8 @@ end
 # reset `count` adjacent slots to null, starting at `slot`
 function place_gc_frame_reset!(p::LateLowerGCFrame, slot::Int, count::Int,
                                gcframe::Instruction, insert_before::Instruction)
-    # with the safepoint's debug location from Julia 1.14 on (an `IRBuilder` at it)
-    position_before!(p.builder, insert_before; debug=p.dialect.gc_slot_reset_runs)
+    # with the safepoint's debug location (an `IRBuilder` at it, as from Julia 1.14 on)
+    position_before!(p.builder, insert_before; debug=true)
     slot_address(slot) = gc_frame_slot!(p, gcframe, slot, slot_name(p, "gc_slot_addr_", slot))
     if count >= 4
         ptrsize = pointer_size(p.gc)
@@ -1649,8 +1649,10 @@ function place_gc_frame_stores!(p::LateLowerGCFrame, S::State, min_color_root::I
         for safepoint in BBS.first_safepoint:-1:BBS.last_safepoint
             now_live = S.live_sets[safepoint+1]
             insert_before = S.safepoint_numbering[safepoint+1]
-            if p.dialect.gc_slot_reset_runs
-                # reset slots of values that died, as runs of adjacent slots
+            if p.dialect.gc_slot_resets
+                # reset slots of values that died, as runs of adjacent slots (as from
+                # Julia 1.14 and 1.13.5 on, JuliaLang/julia#64681; older versions reset
+                # each slot on its own)
                 dead = sort!([colors[idx+1] for idx in last_live
                               if colors[idx+1] >= pre_assigned && !(idx in now_live)])
                 i = 1
@@ -1662,14 +1664,6 @@ function place_gc_frame_stores!(p::LateLowerGCFrame, S::State, min_color_root::I
                     place_gc_frame_reset!(p, dead[i] + min_color_root, j - i, gcframe,
                                           insert_before)
                     i = j
-                end
-            elseif p.dialect.gc_slot_resets
-                # reset slots of values that died
-                for idx in last_live
-                    if colors[idx+1] >= pre_assigned && !(idx in now_live)
-                        place_gc_frame_reset!(p, colors[idx+1] + min_color_root, 1, gcframe,
-                                              insert_before)
-                    end
                 end
             end
             # store values that are live here, but haven't been stored yet
@@ -1763,7 +1757,6 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
     alloca_slot = GC_FRAME_HEADER_SLOTS
     frame_align = JL_SMALL_BYTE_ALIGNMENT
     ptrsize = pointer_size(p.gc)
-    local_slots = p.dialect.gc_local_slot_addresses
     function replace_alloca(ai::Instruction)
         # preserve both the alloca's alignment and its offset within the frame
         align = Int(LLVM.alignment(ai))
@@ -1773,10 +1766,8 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
         position!(builder, LLVM.after(gcframe))
         builder.debug_location = nothing
         slot = alloca_slot - GC_FRAME_HEADER_SLOTS
-        slot_address = gc_frame_slot!(p, gcframe, slot,
-                                      local_slots ? "" : slot_name(p, "gc_slot_addr", slot))
+        slot_address = gc_frame_slot!(p, gcframe, slot, "")
         name = LLVM.name(ai)
-        local_slots || take_name!(slot_address, ai)
         # lifetime intrinsics no longer apply
         to_delete = Instruction[]
         recursively_visit_intrinsics(ai) do ii
@@ -1786,10 +1777,10 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
         foreach(erase!, to_delete)
         replace_uses!(ai, slot_address)
         erase!(ai)
-        local_slots || return
         # compute the address again in each block that uses it, like a frame index: slot
         # addresses that all live in the entry block make LLVM's MachineSinking quadratic
-        # (JuliaLang/julia#64681)
+        # (JuliaLang/julia#64681, which Julia 1.14, 1.13.5 and 1.10.14 have; older versions
+        # compute every address once, in the entry block)
         slot_bb = slot_address.parent
         clones = Dict{BasicBlock,Instruction}()
         for use in collect(LLVM.uses(slot_address))
@@ -1831,7 +1822,7 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
     for (si, count) in S.tracked_stores
         base = si.operands[1]
         for i in 0:count-1
-            position!(builder, local_slots ? LLVM.before(si) : LLVM.after(gcframe))
+            position!(builder, LLVM.before(si))
             builder.debug_location = nothing
             slot_address = gc_frame_slot!(p, gcframe, alloca_slot - GC_FRAME_HEADER_SLOTS,
                                           slot_name(p, "gc_slot_addr", alloca_slot - GC_FRAME_HEADER_SLOTS))

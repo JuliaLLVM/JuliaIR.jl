@@ -134,6 +134,13 @@ reason = "as above: in the pipelines, InstCombine derives from the C++'s `allocs
 decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
 
 [[LateLowerGCFrame]]
+julia = ["1.11", "1.12"]
+side = "both"
+canonicalize = "frame slot addresses"
+reason = "the frame slot addresses of rooted allocas are computed in each block that uses them, and those of tracked stores right before the store, as from Julia 1.14, 1.13.5 and 1.10.14 on; the C++ of 1.11 and 1.12 computes them once, after the frame is created. The slots of values that died are reset in the order of the slots, at the safepoint's debug location (1.12 resets them in another order, without one)"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
+
+[[LateLowerGCFrame]]
 side = "both"
 canonicalize = "frame slots"
 reason = "the frame slots of allocas and sret roots are in the order of the function; the C++ orders them by address (a pointer-keyed map), so its order changes between runs"
@@ -189,6 +196,50 @@ decision = "docs/src/late_lower_gc_frame.md: Input contract"
 
 # Julia's pipeline: the deviations of the ports it runs apply (`inherits` in passes.jl);
 # these are those whose rewrite differs once the whole pipeline ran.
+
+# The frame slot addresses that LateLowerGCFrame places in each block (JuliaLang/julia#64681)
+# are canonicalized once lowered ("frame slot addresses", inherited from LateLowerGCFrame),
+# but the optimizations that follow can treat them differently from the C++'s, which are
+# all in the entry block.
+[["julia<level=1>"]]
+input = "llvmpasses/gcroots.ll"
+julia = ["1.12"]
+side = "cpp"
+accept = '^  %\d+ = getelementptr inbounds ptr, ptr %\d+, i64 \d+$'
+reason = "with the slot addresses computed at their resets, DSE removes a reset that the C++'s (computed once) keeps, and the later resets move"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
+
+[["julia<level=2>"]]
+input = "corpus/boxed_capture*"
+julia = ["1.11"]
+side = "cpp"
+accept = '^  %\d+ = getelementptr inbounds ptr, ptr %\d+, i64 \d+$'
+reason = "the slot address of a root stored in a loop is computed in the loop, which gets a preheader of its own; the C++'s is computed in the entry block"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
+
+[["julia<level=2>"]]
+julia = ["1.12"]
+side = "port"
+lines = '^(  store ptr null, ptr %\d+, align \d+), !dbg !\d+$'
+replace = '\1'
+reason = "a reset that the optimizations separated from its slot address has the safepoint's debug location, as from Julia 1.14 on; 1.12 resets without one"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
+
+[["julia<level=3>"]]
+input = "corpus/boxed_capture*"
+julia = ["1.11"]
+side = "cpp"
+accept = '^  %\d+ = getelementptr inbounds ptr, ptr %\d+, i64 \d+$'
+reason = "the slot address of a root stored in a loop is computed in the loop, which gets a preheader of its own; the C++'s is computed in the entry block"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
+
+[["julia<level=3>"]]
+julia = ["1.12"]
+side = "port"
+lines = '^(  store ptr null, ptr %\d+, align \d+), !dbg !\d+$'
+replace = '\1'
+reason = "a reset that the optimizations separated from its slot address has the safepoint's debug location, as from Julia 1.14 on; 1.12 resets without one"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#64681)"
 
 [["julia<level=1>"]]
 input = "corpus/alloc_refpair*"
