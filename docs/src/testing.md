@@ -151,8 +151,8 @@ Every file in the checkout must be in the manifest, as one of:
   pipeline, rebuilt from the ports, in `jlopt` instead of in Julia's JIT. The copy must
   run a port.
 
-RUN lines that use typed pointers (`--opaque-pointers=0`) are always skipped; legacy pass
-manager lines with opaque pointers (Julia 1.10) are translated.
+With the ports, RUN lines that use typed pointers (`--opaque-pointers=0`) are skipped, and
+legacy pass manager lines with opaque pointers (Julia 1.10) are translated.
 
 ```
 git clone --filter=blob:none --no-checkout https://github.com/JuliaLang/julia julia-src
@@ -177,8 +177,14 @@ bundled LLVM; selecting another library changes the LLVM version, not the dialec
 `julia --project=test -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'`.
 
 `--reference` runs every fixture that does not test the code generator with Julia's own passes
-instead of the ports. It checks `jlopt` and the harness against upstream's expectations,
-independently of the ports.
+instead of the ports, the way Julia's own tests run them: LLVM's `opt` from
+`LLVM_utils_unified_jll` (built for the major version of Julia's LLVM, and running on
+Julia's LLVM library) loads Julia's code generator library (`libjulia-codegen`) as a pass
+plugin, and every RUN line runs as written, typed pointers and the legacy pass manager
+included. It checks the harness and the pin against upstream's expectations, independently
+of the ports and of `jlopt`. A fixture's `cpp` entry in the manifest excludes it. Julia
+runs these tests on Linux only; loading the plugin is not known to work elsewhere, so the
+package tests check this mode on Linux only.
 
 When updating a release pin, change its `commit`, `julia` and `llvm` fields, then account
 for new or changed fixtures. CI reads these fields directly. A minor version's first
@@ -293,8 +299,10 @@ Before selecting standalone LLVM, run:
 julia --project=test test/upstream/run.jl julia-src --reference-llvm /path/to/newer/opt
 ```
 
-This runs Julia's C++ passes on their bundled LLVM, then reprints their output with the
-newer `opt` and checks it with the adjacent `FileCheck`. Only the LLVM compatibility
+This runs Julia's C++ passes on their bundled LLVM, as `--reference` does, then reprints
+their output with the newer `opt` and checks it with the adjacent `FileCheck`. Output with
+typed pointers can't be reprinted: RUN lines with `--opaque-pointers=0` are skipped, and
+so are fixtures with a `reprint` entry in the manifest. Only the LLVM compatibility
 patches apply, so a port-specific bug cannot justify changing an upstream expectation.
 The `compatibility` job runs this check for every Julia version before testing the ports.
 

@@ -22,8 +22,10 @@ config.environment['PATH'] = os.pathsep.join(p for p in path if p)
 
 # Windows cannot run the `opt` wrapper script that is on PATH elsewhere, so RUN lines
 # get the command that runs jlopt instead (`substitute_jlopt=1` does that elsewhere too,
-# to test it)
-if platform.system() == 'Windows' or params.get('substitute_jlopt') == '1':
+# to test it). Not for the C++ reference check of the upstream harness (`reference=1`),
+# whose RUN lines run LLVM's `opt`.
+if (platform.system() == 'Windows' or params.get('substitute_jlopt') == '1') and \
+        params.get('reference') != '1':
     for tool in ('opt', 'jlopt'):
         config.substitutions.append((r'(?<![\w.%/-])' + tool + r'(?=\s)', params['jlopt_cmd']))
 

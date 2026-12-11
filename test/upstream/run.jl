@@ -7,7 +7,10 @@
 # fixtures; a standalone LLVM also applies llvm-compat/llvm<major>/<minor> patches and
 # skips RUN lines that need C++ passes without ports.
 #
-#   --reference          validate pristine fixtures with Julia's C++ passes
+#   --reference          validate pristine fixtures with Julia's C++ passes, running
+#                        their RUN lines as upstream does: with LLVM's `opt` (that of
+#                        LLVM_utils_unified_jll, on Julia's LLVM library) loading
+#                        Julia's code generator library as a pass plugin
 #   --reference-llvm OPT validate C++ output after OPT reprints it for another LLVM;
 #                        uses FileCheck beside OPT and implies --reference
 #   --filter RE   only fixtures whose file name matches RE
@@ -31,7 +34,7 @@ const MANIFEST_PATH = joinpath(@__DIR__, "manifest.toml")
 const KINDS = ("port", "mixed", "cpu", "emitter", "infra")
 const STATUSES = ("run", "skip", "exclude", "override", "derived")
 const FIXTURE_KEYS = ("kind", "ports", "status", "missing", "reason", "ref", "patch",
-                      "ledger_empty", "cpp", "pins")
+                      "ledger_empty", "cpp", "reprint", "pins")
 
 struct HarnessError <: Exception
     msg::String
@@ -214,13 +217,13 @@ function opt_invocations(cmd::AbstractString)
     return invocations
 end
 
-# What happens to a RUN line: `(status, reason, pipelines)`, where pipelines are those of
-# its `opt` invocations after mapping Julia's pass names and pipeline to the ports.
-# A standalone LLVM does not provide Julia's C++ passes.
+# What happens to a RUN line when the ports run: `(status, reason, pipelines)`, where
+# pipelines are those of its `opt` invocations after mapping Julia's pass names and
+# pipeline to the ports. A standalone LLVM does not provide Julia's C++ passes.
 #
 # `other_llvm` means the selected LLVM differs from the pin's. Julia's pipeline then
 # includes different LLVM optimizations, whose output the fixture does not expect.
-function classify_run(run::RunLine; map_passes::Bool=true, standalone::Bool=!julia_llvm_in_use(),
+function classify_run(run::RunLine; standalone::Bool=!julia_llvm_in_use(),
                       other_llvm::Bool=false)
     occursin(r"--?opaque-pointers=0", run.command) &&
         return (:skip, "typed pointers are not supported", String[])
@@ -235,8 +238,7 @@ function classify_run(run::RunLine; map_passes::Bool=true, standalone::Bool=!jul
         end
         pipeline = something(opts.pipeline, "")
         julia_pipeline |= occursin(r"(^|[,(])julia(<|[,)]|$)", pipeline)
-        map_passes && (pipeline = JuliaIR.port_pipeline(pipeline))
-        push!(pipelines, pipeline)
+        push!(pipelines, JuliaIR.port_pipeline(pipeline))
     end
     if standalone
         cpp = unique(name for pipeline in pipelines for name in cpp_only_passes(pipeline))
@@ -258,6 +260,15 @@ checks_stderr(run::RunLine) =
 reprints(runs) = any(((run, status, _, _),) -> status == :run && !checks_stderr(run), runs)
 
 ported_names(pipeline) = unique(m.match for m in eachmatch(r"\bjl-[a-z0-9-]+", pipeline))
+
+# What happens to a RUN line in the C++ reference check: `(status, reason, pipelines)`.
+# It runs as upstream does, with LLVM's `opt`, except that re-printing the output for a
+# newer LLVM (`reprint`) cannot keep typed pointers, which only older LLVMs have.
+function classify_reference_run(run::RunLine; reprint::Bool=false)
+    reprint && occursin(r"--?opaque-pointers=0", run.command) &&
+        return (:skip, "typed pointers, which the newer LLVM cannot print", String[])
+    return (:run, "", String[])
+end
 
 # keep line numbers, which some checks depend on: disable a RUN line by renaming it
 function disable_runs(text::String, runs::Vector{RunLine})
@@ -365,10 +376,10 @@ Fixture(name, entry, reason, runs=[]) =
     Fixture(name, entry, false, reason, runs, "", String[], Pair{Symbol,String}[])
 
 # Select the fixtures for the active library. Reference checks use pristine fixtures
-# plus any compatibility layer for the LLVM that reprints their output.
+# plus any compatibility layer for the LLVM that reprints their output (`reprint`).
 function plan_fixture(manifest, src::String, name::String, minor::String; cpp::Bool,
-                      standalone::Bool=!julia_llvm_in_use(), layer::Union{Nothing,String}=nothing,
-                      manifest_dir::String=@__DIR__)
+                      reprint::Bool=false, standalone::Bool=!julia_llvm_in_use(),
+                      layer::Union{Nothing,String}=nothing, manifest_dir::String=@__DIR__)
     entry = fixture_entry(manifest, name, minor)
     status = entry["status"]
     kind = entry["kind"]
@@ -391,7 +402,8 @@ function plan_fixture(manifest, src::String, name::String, minor::String; cpp::B
         return Fixture(name, entry, "not a test")
 
     included = if cpp
-        !haskey(entry, "cpp") && !(kind in ("emitter", "infra"))
+        !haskey(entry, "cpp") && !(reprint && haskey(entry, "reprint")) &&
+            !(kind in ("emitter", "infra"))
     else
         status in ("run", "override", "derived")
     end
@@ -421,8 +433,8 @@ function plan_fixture(manifest, src::String, name::String, minor::String; cpp::B
         # local: the closure would otherwise assign the fixture's `runs` below
         local runs = Tuple{RunLine,Symbol,String,Vector{String}}[]
         for run in run_lines(text)
-            st, why, pipelines = try
-                classify_run(run; map_passes=!cpp, standalone=!cpp && standalone,
+            st, why, pipelines = cpp ? classify_reference_run(run; reprint) : try
+                classify_run(run; standalone,
                              other_llvm=LLVM.version().major != Base.libllvm_version.major)
             catch err
                 err isa HarnessError || rethrow()
@@ -437,7 +449,9 @@ function plan_fixture(manifest, src::String, name::String, minor::String; cpp::B
     runs = classify(text)
 
     if !included
-        reason = cpp ? "not run with Julia's passes: $(get(entry, "cpp", get(entry, "reason", kind)))" :
+        reason = cpp && reprint && haskey(entry, "reprint") ?
+                    "not re-printed: $(entry["reprint"])" :
+                 cpp ? "not run with Julia's passes: $(get(entry, "cpp", get(entry, "reason", kind)))" :
                  status == "skip" && haskey(entry, "missing") ?
                     "port missing: $(join(entry["missing"], ", "))" * (haskey(entry, "reason") ? "; $(entry["reason"])" : "") :
                  entry["reason"]
@@ -475,7 +489,7 @@ function plan_fixture(manifest, src::String, name::String, minor::String; cpp::B
     return Fixture(name, entry, true, "", runs, text, patches, stale)
 end
 
-function lit_config(name::String; ledger_dir::String, cpp::Bool)
+function lit_config(name::String; ledger_dir::String)
     return """
         # generated by JuliaIR's test/upstream/run.jl
         import os
@@ -494,7 +508,6 @@ function lit_config(name::String; ledger_dir::String, cpp::Bool)
         config.test_format = juliair_lit.LedgerShTest($(repr(ledger_dir)))
 
         exec(open(lit_config.params['common_cfg']).read())
-        $(cpp ? "config.environment['JULIAIR_MAP_PASSES'] = '0'" : "")
         """
 end
 
@@ -505,11 +518,14 @@ function julia_wrapper(bindir::String)
     chmod(path, 0o755)
 end
 
-# The C++ reference check's tools: `opt` runs `jlopt` (from `jlopt_bindir`) and re-prints the
-# textual IR it writes, to stdout or to a file, with a newer LLVM's `opt`; `FileCheck`
-# is that LLVM's. Bitcode is left as is (a newer LLVM upgrades it when reading it), and
-# so is stderr. A crash of jlopt is passed on, for `not --crash`.
-function reprint_tools(bindir::String, newer_opt::String)
+# The C++ reference check's tools: `opt` runs `reference_opt` (on Julia's LLVM, with the
+# library path that lit sets) and re-prints the textual IR it writes, to stdout or to a
+# file, with a newer LLVM's `opt`; `FileCheck` is that LLVM's. Bitcode is left as is (a
+# newer LLVM upgrades it when reading it), and so is stderr. A crash of the reference
+# `opt` is passed on, for `not --crash`.
+function reprint_tools(bindir::String, newer_opt::String,
+                       reference_opt::String=joinpath(llvm_tools().dir, "opt"))
+    reference = Base.shell_escape(reference_opt)
     opt = Base.shell_escape(newer_opt)
     filecheck = Base.shell_escape(joinpath(dirname(newer_opt), "FileCheck"))
     # the tools of the newer LLVM find their libraries themselves, and must not get those
@@ -518,7 +534,7 @@ function reprint_tools(bindir::String, newer_opt::String)
     write(joinpath(bindir, "opt"), """
         #!/bin/bash
         ulimit -c 0
-        jlopt=\$(dirname "\$0")/jlopt
+        reference=$reference
         text=0; out=-
         args=("\$@")
         for ((i = 0; i < \${#args[@]}; i++)); do
@@ -529,14 +545,14 @@ function reprint_tools(bindir::String, newer_opt::String)
                 -o*) out=\${args[i]#-o};;
             esac
         done
-        [ \$text = 1 ] && [ "\$out" != /dev/null ] || exec "\$jlopt" "\$@"
+        [ \$text = 1 ] && [ "\$out" != /dev/null ] || exec "\$reference" "\$@"
         tmp=\$(mktemp)
         trap 'rm -f "\$tmp"' EXIT
-        # bash reports a crash of jlopt on its own stderr, which isn't jlopt's
+        # bash reports a crash of the reference opt on its own stderr, which isn't opt's
         if [ "\$out" = - ]; then
-            { "\$jlopt" "\$@" > "\$tmp" 2>&3; } 3>&2 2>/dev/null
+            { "\$reference" "\$@" > "\$tmp" 2>&3; } 3>&2 2>/dev/null
         else
-            { "\$jlopt" "\$@" 2>&3; } 3>&2 2>/dev/null && cp -- "\$out" "\$tmp"
+            { "\$reference" "\$@" 2>&3; } 3>&2 2>/dev/null && cp -- "\$out" "\$tmp"
         fi
         status=\$?
         if [ \$status -ne 0 ]; then
@@ -756,7 +772,8 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
     # the fixtures of the pin's commit (which check_pin verified are checked out)
     names = sort(map(basename, readlines(`git -C $src ls-tree --name-only $(pin["commit"]) test/llvmpasses/`)))
     layer === nothing || check_layer(manifest, layer, names, minor)
-    fixtures = [plan_fixture(manifest, src, name, minor; cpp, standalone, layer, manifest_dir)
+    fixtures = [plan_fixture(manifest, src, name, minor; cpp, reprint=reprint !== nothing,
+                             standalone, layer, manifest_dir)
                 for name in names]
     if do_report
         report(fixtures, minor, pin)
@@ -790,9 +807,11 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
     end
     if reprint !== nothing
         # what the reference check can't re-print, checked against the pin's printing
-        for f in selected, (run, status, _, _) in f.runs
+        for f in selected, (run, status, why, _) in f.runs
             status == :run && checks_stderr(run) &&
                 println("  not re-printed: $(f.name), RUN line $(run.index): checks stderr")
+            status == :skip &&
+                println("  RUN line skipped: $(f.name), RUN line $(run.index): $why")
         end
         for f in selected
             any(l -> first(l) == :llvm_compat, f.stale) && !reprints(f.runs) &&
@@ -815,14 +834,22 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
         ledger_dir = joinpath(dir, "ledger")
         rm(ledger_dir; recursive=true, force=true)
         mkpath(ledger_dir)
-        write(joinpath(suite, "lit.cfg.py"), lit_config("Julia-llvmpasses-$minor"; ledger_dir, cpp))
+        write(joinpath(suite, "lit.cfg.py"), lit_config("Julia-llvmpasses-$minor"; ledger_dir))
         for (name, text) in files
             write(joinpath(suite, name), text)
         end
-        bindir = jlopt_bindir(joinpath(dir, "bin"))
+        # The ports run in jlopt, which an `opt` wrapper in the bin directory stands in for.
+        # The reference check runs LLVM's `opt` from the tools directory, after the bin
+        # directory on PATH: no wrapper of an earlier run in the same work directory may
+        # remain there.
+        bindir = joinpath(dir, "bin")
+        rm(bindir; recursive=true, force=true)
+        cpp ? mkpath(bindir) : jlopt_bindir(bindir)
         julia_wrapper(bindir)
         reprint === nothing || reprint_tools(bindir, reprint)
         params = lit_params(; exec_root=joinpath(dir, "out"), bindir)
+        # (and on Windows, RUN lines keep running `opt` instead of jlopt)
+        cpp && (params["reference"] = "1")
         ok, output = run_lit(suite; python, params)
         return ok, output, lit_results(output), ledger_dir
     end
@@ -837,14 +864,7 @@ function main(args; standalone::Bool=!julia_llvm_in_use())
             push!(failures, "$(f.name): $result")
             continue
         end
-        processes = read_ledger(joinpath(ledger_dir, f.name * ".ledger"))
-        if cpp
-            ran = unique(name for p in processes for name in keys(p.counts))
-            isempty(ran) ||
-                push!(failures, "$(f.name): ports ran although Julia's passes were requested: $(join(ran, ", "))")
-        else
-            append!(failures, check_ledger(f, processes))
-        end
+        cpp || append!(failures, check_ledger(f, read_ledger(joinpath(ledger_dir, f.name * ".ledger"))))
     end
     ok && !isempty(failures) && println(output)
     ok || println(output)
