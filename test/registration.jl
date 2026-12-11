@@ -419,6 +419,12 @@ end
     end
 end
 
+# The custom passes registered with a pass builder. LLVM.jl has no public way to list them,
+# so this reads its `custom_passes` field, which holds the passes themselves up to LLVM.jl
+# 10.9 and wraps each in a `RegisteredPass` with its C callbacks since 10.10.
+custom_passes(pb::PassBuilder) =
+    LLVM.CustomPass[p isa LLVM.CustomPass ? p : p.pass for p in pb.custom_passes]
+
 @testset "pass registry" begin
     @test JuliaIR.passes() isa Vector{String}
     @test all(startswith("jl-"), JuliaIR.passes())
@@ -426,9 +432,9 @@ end
         @test JuliaIR.register!(pb; ports=true, fp16=:keep) === pb
         # FinalLowerGC is registered as a module and as a function pass, and the marker
         # passes of Julia's pipeline are registered too
-        @test length(pb.custom_passes) ==
+        @test length(custom_passes(pb)) ==
               length(JuliaIR.PASSES) + length(JuliaIR.marker_passes())
-        @test count(p -> p.name == "jl-final-lower-gc", pb.custom_passes) == 2
+        @test count(p -> p.name == "jl-final-lower-gc", custom_passes(pb)) == 2
     end
     # defaults for the options of a pass
     @dispose pb=PassBuilder() begin
@@ -449,24 +455,25 @@ end
     @test own == 2  # jl-late-gc-cleanup and jl-irce-with-cleanup
     @dispose pb=PassBuilder() begin
         JuliaIR.register!(pb; ports=false)
-        @test length(pb.custom_passes) == own + length(JuliaIR.marker_passes())
+        @test length(custom_passes(pb)) == own + length(JuliaIR.marker_passes())
         @test_throws "isn't registered without `ports=true`" JuliaIR.register!(pb;
             ports=false, options=Dict("jl-gc-invariant-verifier" => (; strong=true)))
     end
     # by default, the ports are registered for any library but Julia's
     @dispose pb=PassBuilder() begin
         JuliaIR.register!(pb)
-        @test any(p -> p.name == "jl-alloc-opt", pb.custom_passes) ==
+        @test any(p -> p.name == "jl-alloc-opt", custom_passes(pb)) ==
               (LLVM.library() !== LLVM.julia_library)
     end
     # the registrations are built once, also for other pass builders
     passes = @dispose pb=PassBuilder() begin
         JuliaIR.register!(pb; ports=true)
-        copy(pb.custom_passes)
+        custom_passes(pb)
     end
     @dispose pb=PassBuilder() begin
         JuliaIR.register!(pb; ports=true)
-        @test all(splat(===), zip(pb.custom_passes, passes))
+        @test length(custom_passes(pb)) == length(passes)
+        @test all(splat(===), zip(custom_passes(pb), passes))
     end
 end
 
@@ -526,13 +533,13 @@ end
                                                                                ports=true))
     @dispose pb=PassBuilder() begin
         LLVM.register!(pb, tm_pass)
-        @test only(pb.custom_passes).name == "jl-cpu-features"
+        @test only(custom_passes(pb)).name == "jl-cpu-features"
         add!(pb, string(tm_pass))
     end
     # registered on its own, with all the options given to the constructor as defaults
     @dispose pb=PassBuilder() begin
         LLVM.register!(pb, JuliaIR.GCInvariantVerifierPass(; ports=true, strong=true))
-        @test only(pb.custom_passes).parse_options("").extra.strong
+        @test only(custom_passes(pb)).parse_options("").extra.strong
     end
     @test_throws "invalid fp16 policy" JuliaIR.GCInvariantVerifierPass(; ports=true,
         fp16=Symbol("keep;strong"))
