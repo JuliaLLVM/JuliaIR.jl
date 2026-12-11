@@ -626,6 +626,122 @@ function canonical_frame_slots(lines)
 end
 CANONICALIZATIONS["frame slots"] = canonical_frame_slots
 
+# Julia 1.14 (JuliaLang/julia#64681, backported to 1.13.5 and 1.10.14) computes the frame
+# slot address of a rooted alloca again in each block that uses it, and that of a tracked
+# store right before the store; older versions compute both once, right after the frame is
+# created. It also resets the slots of values that died at a safepoint in the order of the
+# slots, at the safepoint's debug location. Bring both placements to one form: a slot
+# whose every fetch has a single use, a store to it (tracked stores, and the stores and
+# resets of colored roots, which both placements fetch at each store), is fetched right
+# before that store; any other slot is fetched once, right after the frame is created, in
+# the order of the slots; adjacent resets are in the order of their slots, without a debug
+# location. The values and blocks of the function are then numbered in the order of their
+# definitions. This applies to the frame as LateLowerGCFrame leaves it
+# (`julia.new_gc_frame`, `julia.get_gc_frame_slot`) and as FinalLowerGC lowers it (an
+# alloca of pointers, GEPs into it). Must run before "frame slots", which tells the slots
+# of allocas by their single fetch.
+function canonical_slot_addresses(lines)
+    out = String.(lines)
+    frame_res = (r"^  (%\d+) = call (?:align \d+ )?ptr @julia\.new_gc_frame\(i32 \d+\)$",
+                 r"^  (%\d+) = alloca (?:ptr, i32 \d+|\[\d+ x ptr\]), align \d+$")
+    fetch_res = (r"^  (%\d+) = (call ptr @julia\.get_gc_frame_slot\(ptr (%\d+), i32 (\d+)\)(?:, !dbg !\d+)?)$",
+                 r"^  (%\d+) = (getelementptr inbounds ptr, ptr (%\d+), i(?:32|64) (\d+)(?:, !dbg !\d+)?)$")
+    match_any(res, line) = something((match(re, line) for re in res)..., Some(nothing))
+    starts = findall(l -> startswith(l, "define "), out)
+    for from in reverse(starts)
+        finish = findnext(==("}"), out, from)
+        finish === nothing && continue
+        body = out[from+1:finish-1]
+        frames = Set{String}()
+        fetches = Dict{String,Tuple{String,Int}}()  # address => (frame, slot)
+        fetched = Dict{String,String}()             # address => what computes it
+        for line in body
+            m = match_any(frame_res, line)
+            m === nothing || push!(frames, m[1])
+        end
+        for line in body
+            m = match_any(fetch_res, line)
+            (m === nothing || !(m[3] in frames)) && continue
+            fetches[m[1]] = (String(m[3]), parse(Int, m[4]))
+            fetched[m[1]] = m[2]
+        end
+        isempty(fetches) && continue
+        is_slot_fetch(line) = (m = match_any(fetch_res, line)) !== nothing && haskey(fetches, m[1])
+        fetch_line(v) = "  $v = $(fetched[v])"
+        uses = Dict(v => Int[] for v in keys(fetches))
+        for (i, line) in enumerate(body)
+            is_slot_fetch(line) && continue
+            for m in eachmatch(r"%\d+\b", line)
+                haskey(uses, m.match) && push!(uses[m.match], i)
+            end
+        end
+        stored(v) = length(uses[v]) == 1 &&
+            occursin(Regex("^  store .*, ptr \\Q$v\\E(?:,|\$)"), body[only(uses[v])])
+        sunk = Set(s for s in values(fetches)
+                   if all(stored(v) for (v, t) in fetches if t == s))
+        hoisted = Dict{Tuple{String,Int},String}()   # slot => the address that stays
+        for line in body
+            is_slot_fetch(line) || continue
+            v = match_any(fetch_res, line)[1]
+            fetches[v] in sunk || get!(hoisted, fetches[v], v)
+        end
+        before = Dict{Int,Vector{String}}()           # line => addresses fetched before it
+        for (v, s) in fetches
+            s in sunk && push!(get!(before, only(uses[v]), String[]), v)
+        end
+        moved = String[]
+        for (i, line) in enumerate(body)
+            is_slot_fetch(line) && continue
+            for v in sort(get(before, i, String[]); by=v -> fetches[v])
+                push!(moved, fetch_line(v))
+            end
+            push!(moved, replace(line, r"%\d+\b" => v ->
+                haskey(fetches, v) && !(fetches[v] in sunk) ? hoisted[fetches[v]] : v))
+            f = match_any(frame_res, line)
+            f === nothing && continue
+            for s in sort([s for s in keys(hoisted) if s[1] == f[1]]; by=last)
+                push!(moved, fetch_line(hoisted[s]))
+            end
+        end
+        # runs of resets (a fetch and a null store to it), without a debug location, in the
+        # order of their slots
+        reset_at(i) = i < length(moved) && (m = match_any(fetch_res, moved[i])) !== nothing &&
+            haskey(fetches, m[1]) && occursin(Regex(
+                "^  store ptr(?: addrspace\\(10\\))? null, ptr \\Q$(m[1])\\E, align \\d+(?:, !dbg !\\d+)?\$"), moved[i+1])
+        i = 1
+        while i <= length(moved)
+            j = i
+            while reset_at(j)
+                j += 2
+            end
+            if j > i
+                pairs = [replace.(moved[k:k+1], r", !dbg !\d+$" => "") for k in i:2:j-1]
+                sort!(pairs; by=p -> fetches[match_any(fetch_res, p[1])[1]])
+                moved[i:j-1] = reduce(vcat, pairs)
+            end
+            i = max(j, i + 1)
+        end
+        # number definitions in order, after the arguments and the entry block; a block's
+        # label is padded to a column that depends on its number
+        defined = String[]
+        for line in moved
+            m = match(r"^(?:  (%\d+) = |(\d+):)", line)
+            m === nothing || push!(defined, something(m[1], "%" * something(m[2], "")))
+        end
+        first_number = minimum(v -> parse(Int, v[2:end]), defined)
+        number = Dict(v => "%$(first_number + k - 1)" for (k, v) in enumerate(defined))
+        renumbered = map(moved) do line
+            label = match(r"^(\d+):\s*(.*)$", line)
+            label === nothing || (line = "%$(label[1]): $(label[2])")
+            line = replace(line, r"%\d+\b" => v -> get(number, v, v))
+            label === nothing ? line : String(rstrip(line[2:end]))
+        end
+        out = [out[1:from]; renumbered; out[finish:end]]
+    end
+    return out
+end
+CANONICALIZATIONS["frame slot addresses"] = canonical_slot_addresses
+
 # late-lower-gc.ll's overaligned_gc_padding has two four-pointer allocas, aligned to
 # 64 bytes. Slots 6 and 14 in its 18-slot frame are disjoint and large enough for both
 # (the two header words make their byte offsets 64 and 128). Match the complete known

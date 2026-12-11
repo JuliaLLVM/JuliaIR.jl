@@ -123,6 +123,87 @@ end
     @test canonical_frame_zero_alignment(changed_size) == changed_size
 end
 
+@testset "frame slot addresses" begin
+    # an alloca (slot 0, used in two blocks), a tracked store (slot 1) and a colored root
+    # (slot 2, stored twice), as Julia 1.12 and 1.14 place their addresses
+    entry = split("""
+        define void @f(ptr addrspace(10) %0, i1 %1) {
+          %3 = call ptr @julia.new_gc_frame(i32 3)
+          %4 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 0)
+          %5 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 1)
+          call void @julia.push_gc_frame(ptr %3, i32 3)
+          %6 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 2)
+          store ptr addrspace(10) %0, ptr %6, align 8
+          call void @g(ptr %4)
+          br i1 %1, label %7, label %9
+
+        7:                                                ; preds = %2
+          store ptr addrspace(10) %0, ptr %5, align 8
+          store ptr addrspace(10) %0, ptr %4, align 8
+          %8 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 2)
+          store ptr addrspace(10) %0, ptr %8, align 8
+          br label %9
+
+        9:                                                ; preds = %7, %2
+          call void @julia.pop_gc_frame(ptr %3)
+          ret void
+        }""", '\n')
+    local_ = split("""
+        define void @f(ptr addrspace(10) %0, i1 %1) {
+          %3 = call ptr @julia.new_gc_frame(i32 3)
+          %4 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 0)
+          call void @julia.push_gc_frame(ptr %3, i32 3)
+          %5 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 2)
+          store ptr addrspace(10) %0, ptr %5, align 8
+          call void @g(ptr %4)
+          br i1 %1, label %6, label %10
+
+        6:                                                ; preds = %2
+          %7 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 0)
+          %8 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 1)
+          store ptr addrspace(10) %0, ptr %8, align 8
+          store ptr addrspace(10) %0, ptr %7, align 8
+          %9 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 2)
+          store ptr addrspace(10) %0, ptr %9, align 8
+          br label %10
+
+        10:                                               ; preds = %6, %2
+          call void @julia.pop_gc_frame(ptr %3)
+          ret void
+        }""", '\n')
+    filter!(!isempty, entry)
+    filter!(!isempty, local_)
+    canonical = canonical_slot_addresses(entry)
+    @test canonical == canonical_slot_addresses(local_)
+    @test canonical_slot_addresses(canonical) == canonical
+    # the alloca's address once after the frame, the others right before their stores
+    @test canonical[3] == "  %4 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 0)"
+    @test canonical[9] == "6: ; preds = %2"
+    @test canonical[10] == "  %7 = call ptr @julia.get_gc_frame_slot(ptr %3, i32 1)"
+    # the slots and their uses are still compared
+    for (old, new) in ("i32 1)" => "i32 2)", "@g(ptr %4)" => "@g(ptr %5)",
+                       "%0, ptr %7" => "null, ptr %7")
+        @test canonical_slot_addresses(replace.(local_, old => new)) != canonical
+    end
+    plain = ["define void @h() {", "  ret void", "}"]
+    @test canonical_slot_addresses(plain) == plain
+
+    # resets at a safepoint in either order, as FinalLowerGC lowers the frame
+    resets(first, second) = [
+        "define void @r() {",
+        "  %1 = alloca ptr, i32 4, align 16",
+        "  %2 = getelementptr inbounds ptr, ptr %1, i32 $first",
+        "  store ptr addrspace(10) null, ptr %2, align 8",
+        "  %3 = getelementptr inbounds ptr, ptr %1, i32 $second",
+        "  store ptr addrspace(10) null, ptr %3, align 8",
+        "  call void @safepoint()",
+        "  ret void", "}"]
+    @test canonical_slot_addresses(resets(3, 2)) == resets(2, 3)
+    @test canonical_slot_addresses(resets(2, 3)) == resets(2, 3)
+    stored = replace.(resets(3, 2), "null, ptr %3" => "%0, ptr %3")
+    @test canonical_slot_addresses(stored) == stored
+end
+
 @testset "overaligned padding fixture in pipelines" begin
     lines = ["define void @before() {", "  call void @f()", "  ret void", "}",
              "define void @overaligned_gc_padding(<4 x ptr> %0) {", "  %2 = alloca ptr, i32 20, align 64",
