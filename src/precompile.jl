@@ -96,14 +96,12 @@ const WORKLOAD_FUNCTIONS = [
 
 # Pipelines that run some of the passes on their own, by the names of Julia's passes
 # (mapped to the ports, as `jlopt` and lit tests use them) or the ports' names, with
-# options that select other paths: LowerPTLS for system images and for each way of
-# reaching thread-local storage, and runtime facts given explicitly.
+# options that select other paths: LowerPTLS through a getter at a given address, and
+# runtime facts given explicitly.
 const WORKLOAD_PIPELINES = [
     "function(AllocOpt)",
     "function(LateLowerGCFrame),FinalLowerGC,LowerPTLSPass",
     "function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)",
-    "jl-lower-ptls<imaging;tls-elf-support=yes>",
-    "jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>",
     "jl-lower-ptls<tls-offset=-1;pgcstack-getter=0x1000;pgcstack-key=0x2000>",
     "function(GCInvariantVerifier<strong>)",
     "function(PropagateJuliaAddrspaces,dce)",
@@ -117,6 +115,14 @@ const WORKLOAD_PIPELINES = [
     "RemoveNI",
     "jl-remove-addrspaces",
     "jl-remove-all-addrspaces",
+]
+
+# LowerPTLS for system images and for code that reads thread-local storage through the
+# thread pointer, for x86-64 Linux whatever the host: on some hosts (PowerPC, and RISC-V
+# before Julia 1.12) the pass can't read the thread pointer and throws
+const WORKLOAD_TLS_PIPELINES = [
+    "jl-lower-ptls<imaging;tls-elf-support=yes>",
+    "jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>",
 ]
 
 # Julia gives the modules of system and package images, which MultiVersioning clones, a
@@ -232,6 +238,9 @@ const LATE_GC_CLEANUP_IR = """
             run(["-passes=julia<level=2>"], ir)
             for passes in WORKLOAD_PIPELINES
                 run(["-passes=$passes", "-S"], ir)
+            end
+            for passes in WORKLOAD_TLS_PIPELINES
+                run(["-mtriple=x86_64-unknown-linux-gnu", "-passes=$passes", "-S"], ir)
             end
             # the legacy pass manager's syntax, as Julia 1.10's tests use it
             run(["-enable-new-pm=0", "-AllocOpt", "-LateLowerGCFrame", "-S"], ir)
