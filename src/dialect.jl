@@ -267,9 +267,6 @@ struct Dialect
     LowerPTLS uses instead of a call of the getter: `:swiftself` (Julia 1.12 and older) or
     `:gcstack` (a string attribute; 1.13 and later)."
     ptls_stack_argument::Symbol
-    "Whether that argument takes the name of the getter call it replaces (Julia 1.11 and
-    later)."
-    ptls_argument_takes_name::Bool
     "The runtime function that adopts a foreign thread for `julia.get_pgcstack_or_new`:
     `ijl_adopt_thread` (Julia 1.11 and older) or `ijl_autoinit_and_adopt_thread`."
     ptls_adopt_thread::String
@@ -455,7 +452,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_fresh_barrier_elision = minor >= v"1.14",
         gc_state_condition,
         ptls_stack_argument = minor >= v"1.13" ? :gcstack : :swiftself,
-        ptls_argument_takes_name = minor >= v"1.11",
         ptls_adopt_thread = minor >= v"1.12" ? "ijl_autoinit_and_adopt_thread" :
                             "ijl_adopt_thread",
         ptls_image_offset_slot = minor >= v"1.14" ? "jl_image_tls_offset" :

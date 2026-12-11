@@ -8,7 +8,7 @@
 ; RUN: split-file %s %t
 
 ; JIT mode, through the thread pointer
-; RUN: %if julia-1.10 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,NOINB,SWIFT,KEEPNAME %}
+; RUN: %if julia-1.10 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,NOINB,SWIFT,TAKENAME %}
 ; RUN: %if julia-1.11 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,NOINB,SWIFT,TAKENAME %}
 ; RUN: %if julia-1.12 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,INB,SWIFT,TAKENAME %}
 ; RUN: %if julia-1.13 || julia-1.14 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,INB,GCSTACK %}
@@ -158,11 +158,9 @@ top:
 }
 
 ; a function that gets its GC stack as an argument (`swiftself` up to Julia 1.12,
-; `"gcstack"` from 1.13 on) uses it, under the name of the call from 1.11 on
-; KEEPNAME-LABEL: define void @swiftself_arg(ptr swiftself %pgcstack_arg) {
+; `"gcstack"` from 1.13 on) uses it, under the name of the call
 ; TAKENAME-LABEL: define void @swiftself_arg(ptr swiftself %pgcstack) {
 ; SWIFT-NEXT:     top:
-; KEEPNAME-NEXT:    call void @use(ptr %pgcstack_arg)
 ; TAKENAME-NEXT:    call void @use(ptr %pgcstack)
 ; GCSTACK-LABEL:  define void @swiftself_arg(ptr swiftself %pgcstack_arg) {
 ; GCSTACK-NEXT:   top:

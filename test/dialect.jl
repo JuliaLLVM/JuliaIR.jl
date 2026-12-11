@@ -113,7 +113,6 @@ end
 
     # LowerPTLS
     @test map(d -> d.ptls_stack_argument, (d12, d13)) == (:swiftself, :gcstack)
-    @test !d10.ptls_argument_takes_name && d11.ptls_argument_takes_name
     @test (d11.ptls_adopt_thread, d12.ptls_adopt_thread) ==
           ("ijl_adopt_thread", "ijl_autoinit_and_adopt_thread")
     @test (d13.ptls_image_offset_slot, dm.ptls_image_offset_slot) ==
