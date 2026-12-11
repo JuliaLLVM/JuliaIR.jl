@@ -64,8 +64,8 @@ never a data layout, so its results describe values of the running Julia. In ord
    data, then the byte that selects the member (preceded by an empty array of vectors when
    the union is aligned more than Julia's `MAX_ALIGN`). A `VecElement` becomes its
    element; a tuple of identical `VecElement`s whose primitive element has a power-of-two
-   byte size becomes an LLVM vector (`NTuple{3,VecElement{Float32}}` is `<3 x float>`);
-   fields that all have the
+   byte size (and, from Julia 1.14 on, as many bits as those bytes hold) becomes an LLVM
+   vector (`NTuple{3,VecElement{Float32}}` is `<3 x float>`); fields that all have the
    same LLVM type become an array, everything else a literal struct.
 
 ### Differences between Julia versions
