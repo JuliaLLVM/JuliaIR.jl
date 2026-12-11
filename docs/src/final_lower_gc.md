@@ -99,6 +99,9 @@ Fixes of later Julia versions, applied to the IR of every version:
   (JuliaLang/julia#65204). The size they take includes the header that precedes the
   pointer they return, so the attribute of older versions claims a pointer's size more
   than the object has, and puts the type tag stored before the object outside of it.
+  The ports declare the allocators without it; like the C++ passes, they keep a
+  declaration that the module already has as it is (with the attribute if the C++
+  LateLowerGCFrame of an older version declared it).
 - Julia 1.13: the frame is aligned to what LateLowerGCFrame records on
   `julia.new_gc_frame` (an alloca with an alignment larger than 16 bytes that it moved into
   the frame). This package's LateLowerGCFrame records it on the IR of every version.
