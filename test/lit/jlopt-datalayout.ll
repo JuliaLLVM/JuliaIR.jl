@@ -4,8 +4,9 @@
 ; REQUIRES: x86-registered-target, llvm-ge-18
 ; RUN: split-file %s %t
 
-; an empty layout is none
+; an empty layout is none, also with a comment after it
 ; RUN: opt -passes=verify -S %t/empty.ll | FileCheck %t/empty.ll
+; RUN: sed 's/^target datalayout = ""$/& ; none/' %t/empty.ll | opt -passes=verify -S | FileCheck %t/empty.ll
 
 ; the verifier checks the module with the inferred layout: the mask of `llvm.ptrmask`
 ; must be as wide as the pointer's index

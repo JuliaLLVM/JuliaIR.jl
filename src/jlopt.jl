@@ -235,8 +235,8 @@ function parse_input(data::Vector{UInt8}, name::String;
         text = String(copy(data))
         if datalayout !== nothing
             # (an empty layout in the input is none, but would override one in front)
-            text = "target datalayout = \"$datalayout\"\n" *
-                   replace(text, r"^[ \t]*target[ \t]+datalayout[ \t]*=[ \t]*\"\"[ \t]*$"m => "")
+            empty = r"^[ \t]*target[ \t]+datalayout[ \t]*=[ \t]*\"\"[ \t]*(;.*)?\r?$"m
+            text = "target datalayout = \"$datalayout\"\n" * replace(text, empty => "")
         end
         return parse(LLVM.Module, text; name)
     catch err
@@ -315,26 +315,28 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
             cpu, features = resolve_cpu(opts.cpu, opts.features)
             tm = target_machine(mod; cpu=something(cpu, ""),
                                 features=something(features, ""))
-            # Like opt (LLVM 18 and later), give a module without a data layout that of the
-            # target machine of its triple. opt gives it to the parser, which uses it for
-            # instructions without an alignment, so parse the input again with it.
-            if tm !== nothing && LLVM.version() >= v"18" &&
-               isempty(string(mod.datalayout))
-                reparsed = parse_input(data, name; datalayout=DataLayout(string, tm))
-                dispose(mod)
-                mod = reparsed
-                triple === nothing || (mod.triple = triple)
-            end
-            # like opt, refuse broken input (with its data layout), and verify the output
-            verify(mod)
-            # like opt, also without a target machine (when LLVM lacks the module's
-            # target), as long as the triple has an architecture
-            LLVM.Triple(mod.triple).arch === :unknown ||
-                set_function_attributes!(mod, something(cpu, ""), something(features, ""))
-            # the target that CPUFeatures folds for, if given (of one type either way)
-            cpu_target = @NamedTuple{target_cpu::Union{Nothing,String},
-                                     target_features::Union{Nothing,String}}((cpu, features))
             try
+                # Like opt (LLVM 18 and later), give a module without a data layout that of
+                # the target machine of its triple. opt gives it to the parser, which uses
+                # it for instructions without an alignment: parse the input again with it.
+                if tm !== nothing && LLVM.version() >= v"18" &&
+                   isempty(string(mod.datalayout))
+                    reparsed = parse_input(data, name; datalayout=DataLayout(string, tm))
+                    dispose(mod)
+                    mod = reparsed
+                    triple === nothing || (mod.triple = triple)
+                end
+                # like opt, refuse broken input (given its data layout), and verify the
+                # output below
+                verify(mod)
+                # like opt, also without a target machine (when LLVM lacks the module's
+                # target), as long as the triple has an architecture
+                LLVM.Triple(mod.triple).arch === :unknown ||
+                    set_function_attributes!(mod, something(cpu, ""),
+                                             something(features, ""))
+                # the target that CPUFeatures folds for, if given (of one type either way)
+                cpu_target = @NamedTuple{target_cpu::Union{Nothing,String},
+                                         target_features::Union{Nothing,String}}((cpu, features))
                 @dispose pb=PassBuilder() begin
                     register!(pb; ports=true,
                               options=Dict{String,NamedTuple}(CPU_FEATURES.name => cpu_target))
