@@ -53,18 +53,15 @@ versions are fields of `JuliaIR.Dialect`:
 | no frame without a safepoint after the first definition | no | no | no | yes | yes | yes |
 | roots returned in memory | `sret` arguments and the alloca passed after them | same | same | same | `julia.return_roots` argument attributes | same |
 | frame slots reset to null when their value dies | no | no | yes | yes | yes | yes |
-| adjacent slots that die together reset at once (a `memset` for four or more) | no | no | no | no | yes | yes |
-| frame slot addresses of rooted allocas computed in each block that uses them, of tracked stores before the store | no | no | no | no | yes | yes |
 | null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
 | allocas of single tracked pointers placed first | yes | yes | no | no | no | no |
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
-| names (`jlcallframe`, `gc_slot_addr`, `.tag_addr`, `.tag`), volatile tag loads | no | yes | yes | yes | yes | yes |
+| volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
 | type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.14.0-beta2 on, JuliaLang/julia#65204) | yes | yes | yes | yes | up to 1.14.0-beta1 | no |
-| `allocsize` on `julia.gc_alloc_bytes` (the type tag precedes the pointer it returns, JuliaLang/julia#65504) | yes | yes | yes | yes | yes | no |
 | extractions simplified (`InstSimplifyFolder`) | no | no | yes | yes | yes | yes |
 | task-local state addressed in pointers or bytes | pointers | pointers | bytes | bytes | bytes | bytes |
-| write barriers | lowered | lowered, named at debug level 2 | lowered, named | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
+| write barriers | lowered | same | same | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
 | `gc-transition` bundles | dropped | dropped | lowered through the GC stack's task | lowered through the bundle's state | same | same |
 | `ijl_gc_small_alloc` declared | no | no | yes | yes | yes | yes |
 | `julia.gc_alloc_memory` lowered | no | no | no | no | yes | yes |
@@ -196,11 +193,32 @@ Deliberate differences, on the IR of every Julia version:
   that of 1.12 and 1.13 reports the control-flow graph as changed whenever
   `julia.gc_alloc_bytes` is used (a hook for MMTk that does nothing in stock builds).
 
+Improvements of later Julia versions that are applied to the IR of every version. They
+change only how the pass lowers, not the IR or the runtime it works with, so the port
+doesn't reproduce what the C++ pass of an older version did instead; the differential
+tests record the resulting differences for those versions
+(`test/differential/exceptions.toml`):
+
+- Julia 1.14, backported to 1.13.5 and, the first part only, to 1.10.14
+  (JuliaLang/julia#64681): the frame slot addresses of rooted allocas are computed again
+  in each block that uses them, and those of tracked stores right before the store,
+  rather than all in the entry block, where they stay live across the function and make
+  LLVM's MachineSinking quadratic; and on Julia 1.12 and later, which reset the slots of
+  values that died, adjacent slots that die at the same safepoint are reset together,
+  with a `memset` for four or more, at the safepoint's debug location.
+- Julia 1.13 (JuliaLang/julia#58828): at GC state transitions, the address of the
+  safepoint page is loaded with an atomic (`monotonic`) load; the plain load of Julia 1.12
+  races with the other threads that change it (to suspend and resume the thread).
+- Julia 1.11: the values that the pass creates are named (`jlcallframe`, `gc_slot_addr`,
+  `.tag_addr`, `.tag`); nothing looks these names up.
+- Julia 1.12: the values and blocks of a lowered write barrier are named (`parent_bits`,
+  `may_trigger_wb`, ...; Julia 1.11 names them at debug level 2 only, 1.10 not at all).
+
 Fixes and features of later Julia versions that are applied to the IR of every version
 (none of them changes the output on IR that the older C++ pass handles):
 
-- Julia 1.14 and 1.13.5: extractelements of tracked or derived pointers at a dynamic index
-  are lifted (the C++ pass of 1.13.4 and older crashes; JuliaLang/julia#62933).
+- Julia 1.14 and 1.13.5: extractelements of tracked or derived pointers at a dynamic
+  index are lifted (the C++ pass of 1.13.4 and older crashes; JuliaLang/julia#62933).
 - Julia 1.13: allocas that rooted pointers are stored to are found through selects and
   phis, as are the allocas of returned roots, and a trampoline that forwards its own
   `sret` argument is accepted (1.12 and older handle direct allocas only, and crash

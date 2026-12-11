@@ -70,7 +70,6 @@ The differences between versions are fields of `JuliaIR.Dialect`:
 | Behaviour | 1.10 | 1.11 | 1.12 | 1.13 | 1.14 and later |
 |-----------|------|------|------|------|--------|
 | the GC stack argument (`ptls_stack_argument`) | `swiftself` | `swiftself` | `swiftself` | `"gcstack"` | `"gcstack"` |
-| the argument takes the call's name (`ptls_argument_takes_name`) | no | yes | yes | yes | yes |
 | `inbounds` thread-pointer GEP, RISC-V thread pointer (`ptls_tp_inbounds`) | no | no | yes | yes | yes |
 | thread adoption (`ptls_adopt_thread`) | `ijl_adopt_thread` | `ijl_adopt_thread` | `ijl_autoinit_and_adopt_thread` | same | same |
 | the image's TLS offset (`ptls_image_offset_slot`) | `jl_tls_offset` | same | same | same | `jl_image_tls_offset` |
@@ -82,6 +81,13 @@ The differences between versions are fields of `JuliaIR.Dialect`:
 
 ## Differences from the C++ pass
 
+- The address of the safepoint page is loaded with an atomic (`monotonic`) load, as from
+  Julia 1.13 on (JuliaLang/julia#58828): from Julia 1.11 on, other threads change it
+  while the thread runs (to suspend and resume it), so the plain load of the C++ of 1.11
+  and 1.12 is a data race. Julia 1.10 changes it only when handling a fatal signal; the
+  port loads it the same way there.
+- From Julia 1.11 on, the GC stack argument that replaces a getter call takes the call's
+  name. Nothing looks the name up, so the port does this on every version.
 - Julia 1.12's C++ pass skips the entry safepoint exactly when it is needed (when a thread
   enters Julia from the GC-safe state; fixed in 1.13 by JuliaLang/julia#62636). The port
   uses 1.13's condition for 1.12.

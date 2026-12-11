@@ -456,7 +456,7 @@ function lower_ptls!(mod::LLVM.Module, am, opts::PassOptions)
             for call in calls[name]
                 arg = gc_stack_argument(p, LLVM.parent(call.parent))
                 if arg !== nothing
-                    dialect.ptls_argument_takes_name && take_name!(arg, call)
+                    take_name!(arg, call)
                     replace_uses!(call, arg)
                     erase!(call)
                     continue

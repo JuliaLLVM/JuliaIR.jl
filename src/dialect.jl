@@ -199,13 +199,6 @@ struct Dialect
     "Whether GC frame slots whose value dies are reset to null before the next
     safepoint (Julia 1.12 and later)."
     gc_slot_resets::Bool
-    "Whether adjacent slots that die at the same safepoint are reset together, with a
-    `memset` for four or more (Julia 1.14 and later)."
-    gc_slot_reset_runs::Bool
-    "Whether the addresses of the frame slots of rooted allocas are computed again in each
-    block that uses them, and those of tracked stores right before the store, rather than
-    once in the entry block (Julia 1.14 and later)."
-    gc_local_slot_addresses::Bool
     "Whether null stores to rooted allocas in the entry block are removed, since frame
     slots start out null (Julia 1.12 and later)."
     gc_prologue_store_elision::Bool
@@ -215,9 +208,6 @@ struct Dialect
     "Whether an argument with the `gcstack` attribute provides the GC stack (Julia 1.13
     and later; before, only a `julia.get_pgcstack` call in the entry block)."
     gc_stack_argument::Bool
-    "Whether the values that GC lowering creates are named (`jlcallframe`,
-    `gc_slot_addr`, `.tag_addr`, ...; Julia 1.11 and later)."
-    gc_names::Bool
     "Whether loads of type tags are volatile (Julia 1.11 and later)."
     gc_tag_load_volatile::Bool
     "Whether `julia.gc_alloc_bytes` takes the type tag as an argument and carries the
@@ -227,22 +217,16 @@ struct Dialect
     allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` (Julia
     1.14.0-beta2 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
-    "Whether `julia.gc_alloc_bytes` and the runtime's typed allocator have an `allocsize`
-    attribute (Julia 1.14 and older; from 1.15 on they have none, as the type tag precedes
-    the pointer they return and lowered code reads it through that pointer;
-    JuliaLang/julia#65504)."
-    gc_alloc_allocsize::Bool
     "Whether the field extractions that GC lowering creates are simplified (with LLVM's
     `InstSimplifyFolder`; Julia 1.12 and later)."
     gc_extract_simplify::Bool
     "How the thread-local state of a task is addressed: `:pointer` (a GEP over pointers;
     Julia 1.11 and older) or `:byte` (a GEP over bytes)."
     gc_ptls_gep::Symbol
-    "How LateLowerGCFrame lowers write barriers: `:unnamed` (Julia 1.10), `:debug_named`
-    (values named at debug level 2; 1.11), `:named` (1.12), `:image` (also queueing
-    parents in the system image that are not yet in its remembered set; 1.13), or
-    `:deferred` (only elided when unnecessary, and lowered by FinalLowerGC; 1.14 and
-    later)."
+    "How LateLowerGCFrame lowers write barriers: `:plain` (queueing an old parent that
+    has an unmarked child; Julia 1.12 and older), `:image` (also queueing parents in the
+    system image that are not yet in its remembered set; 1.13), or `:deferred` (only
+    elided when unnecessary, and lowered by FinalLowerGC; 1.14 and later)."
     gc_barrier_lowering::Symbol
     "How FinalLowerGC lowers write barriers (Julia 1.14 and later): `:image` (the parent
     is queued if it is in the system image but not yet in its remembered set, or a child
@@ -255,10 +239,6 @@ struct Dialect
     task of the GC stack; 1.12), or `:bundle` (through the bundle's thread-local state;
     1.13 and later)."
     gc_transition_lowering::Symbol
-    "How the safepoint page is loaded at GC state transitions: `:plain` (Julia 1.12),
-    `:monotonic` (an atomic load; 1.13), `:monotonic_named` (with a named address;
-    1.14 and later)."
-    gc_safepoint_load::Symbol
     "Whether every function processed gets a declaration of `ijl_gc_small_alloc`
     (Julia 1.12 and later)."
     gc_declare_small_alloc::Bool
@@ -277,9 +257,6 @@ struct Dialect
     LowerPTLS uses instead of a call of the getter: `:swiftself` (Julia 1.12 and older) or
     `:gcstack` (a string attribute; 1.13 and later)."
     ptls_stack_argument::Symbol
-    "Whether that argument takes the name of the getter call it replaces (Julia 1.11 and
-    later)."
-    ptls_argument_takes_name::Bool
     "The runtime function that adopts a foreign thread for `julia.get_pgcstack_or_new`:
     `ijl_adopt_thread` (Julia 1.11 and older) or `ijl_autoinit_and_adopt_thread`."
     ptls_adopt_thread::String
@@ -386,9 +363,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
     gc_immutable_tbaa = ["jtbaa_immut", "jtbaa_const", "jtbaa_datatype"]
     minor >= v"1.11" && append!(gc_immutable_tbaa, ["jtbaa_memoryptr", "jtbaa_memorylen",
                                                     "jtbaa_memoryown"])
-    gc_barrier_lowering = minor == v"1.10" ? :unnamed :
-                          minor == v"1.11" ? :debug_named :
-                          minor == v"1.12" ? :named :
+    gc_barrier_lowering = minor <= v"1.12" ? :plain :
                           minor == v"1.13" ? :image : :deferred
     gc_transition_lowering = minor <= v"1.11" ? :none :
                              minor == v"1.12" ? :pgcstack : :bundle
@@ -439,28 +414,21 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_frame_elision = minor >= v"1.13",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
         gc_slot_resets = minor >= v"1.12",
-        gc_slot_reset_runs = minor >= v"1.14",
-        gc_local_slot_addresses = minor >= v"1.14",
         gc_prologue_store_elision = minor >= v"1.12",
         gc_root_allocas_first = minor <= v"1.11",
         gc_stack_argument = minor >= v"1.13",
-        gc_names = minor >= v"1.11",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
         gc_alloc_sets_tag = since(v"1.15", v"1.14.0-beta2"),
-        gc_alloc_allocsize = minor <= v"1.14",
         gc_extract_simplify = minor >= v"1.12",
         gc_ptls_gep = minor <= v"1.11" ? :pointer : :byte,
         gc_barrier_lowering,
         gc_final_barrier = since(v"1.15", v"1.14.0-beta2") ? :levels : :image,
         gc_transition_lowering,
-        gc_safepoint_load = minor >= v"1.14" ? :monotonic_named :
-                            minor == v"1.13" ? :monotonic : :plain,
         gc_declare_small_alloc = minor >= v"1.12",
         gc_fresh_barrier_elision = minor >= v"1.14",
         gc_state_condition,
         ptls_stack_argument = minor >= v"1.13" ? :gcstack : :swiftself,
-        ptls_argument_takes_name = minor >= v"1.11",
         ptls_adopt_thread = minor >= v"1.12" ? "ijl_autoinit_and_adopt_thread" :
                             "ijl_adopt_thread",
         ptls_image_offset_slot = minor >= v"1.14" ? "jl_image_tls_offset" :

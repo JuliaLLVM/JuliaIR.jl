@@ -106,12 +106,10 @@ define ptr addrspace(10) @to_objref(ptr %p) {
   ret ptr addrspace(10) %obj
 }
 
-; jlcalls pass their arguments in one array per function, as large as needed (named
-; since Julia 1.11)
+; jlcalls pass their arguments in one array per function, as large as needed
 ; CHECK-LABEL: @jlcalls(
 ; CHECK-NEXT: top:
-; V111-NEXT: [[FRAME:%jlcallframe]] = alloca ptr addrspace(10), i32 2, align 8
-; V110-NEXT: [[FRAME:%0]] = alloca ptr addrspace(10), i32 2, align 8
+; CHECK-NEXT: [[FRAME:%jlcallframe]] = alloca ptr addrspace(10), i32 2, align 8
 ; CHECK-NEXT: [[SLOT0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr [[FRAME]], i32 0
 ; CHECK-NEXT: store ptr addrspace(10) %a, ptr [[SLOT0]], align 8, !dbg
 ; CHECK-NEXT: [[SLOT1:%.*]] = getelementptr inbounds ptr addrspace(10), ptr [[FRAME]], i32 1

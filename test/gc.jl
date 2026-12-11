@@ -60,8 +60,7 @@ has(out, re::Regex) = any(l -> occursin(re, l), body(out))
         out = ptls(or_new(X86_64), v)
         @test has(out, r"^%current_task\d* = getelementptr inbounds ptr, ptr %\S+, i64 -19$")
         @test has(out, r"^%ptls_field\d* = getelementptr inbounds ptr, ptr %current_task\d*, i64 21$")
-        @test has(out, r"^%\d+ = getelementptr inbounds ptr, ptr %ptls_load\d*, i64 2$")
-        @test has(out, r"^%safepoint\d* = load ptr, ptr %\d+, align 8, !tbaa")
+        @test has(out, r"^%safepoint_addr\d* = getelementptr inbounds ptr, ptr %ptls_load\d*, i64 2$")
     end
     for v in (v"1.12", v"1.13", v"1.14")
         out = ptls(or_new(X86_64), v)
@@ -69,15 +68,14 @@ has(out, re::Regex) = any(l -> occursin(re, l), body(out))
         @test has(out, r"^%ptls_field\d* = getelementptr inbounds i8, ptr %current_task\d*, i32 168$")
     end
 
-    # the safepoint page: a plain load up to 1.12, monotonic on 1.13, also with a named
-    # address from 1.14 on
-    out = ptls(or_new(X86_64), v"1.12")
-    @test has(out, r"^%safepoint\d* = load ptr, ptr %\d+, align 8, !tbaa")
-    out = ptls(or_new(X86_64), v"1.13")
-    @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %\d+ monotonic, align 8, !tbaa")
+    # the safepoint page: an atomic load, from a named address (as from Julia 1.13 and 1.14
+    # on), on every version
+    for v in (v"1.10", v"1.12", v"1.14")
+        out = ptls(or_new(X86_64), v)
+        @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 8, !tbaa")
+    end
     out = ptls(or_new(X86_64), v"1.14")
     @test has(out, r"^%safepoint_addr\d* = getelementptr inbounds i8, ptr %ptls_load\d*, i32 16$")
-    @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 8, !tbaa")
 
     # final safepoints: a volatile load of the page between signal fences
     for v in (v"1.10", v"1.12", v"1.14")
@@ -101,7 +99,7 @@ has(out, re::Regex) = any(l -> occursin(re, l), body(out))
     @test has(out, r"^%\d+ = load volatile i32, ptr %safepoint\d*, align 4$")
     out = ptls(or_new(I686), v"1.12", "task-gcstack=76;task-ptls=84;tls-safepoint=8;tls-gc-state=13")
     @test has(out, r"^%ptls_load\d* = load ptr, ptr %ptls_field\d*, align 4, !tbaa")
-    @test has(out, r"^%safepoint\d* = load ptr, ptr %\d+, align 4, !tbaa")
+    @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 4, !tbaa")
 
     # facts are read when needed: a getter without adoption needs none of the task's,
     # adoption of a foreign dialect without them names the first one it needs
@@ -154,11 +152,9 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     @test has(out, r"^store atomic i8 %\d+, ptr %gc_state release, align 8$")
 
     # safepoints: a call of `julia.safepoint` on the page, loaded with constant TBAA
-    for (v, load) in ((v"1.12", r"^%safepoint\d* = load ptr, ptr %\d+, align 8, !tbaa ![0-9]+, !invariant.load"),
-                      (v"1.13", r"^%safepoint\d* = load atomic ptr, ptr %\d+ monotonic, align 8, !tbaa ![0-9]+, !invariant.load"),
-                      (v"1.14", r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 8, !tbaa ![0-9]+, !invariant.load"))
+    for v in (v"1.12", v"1.13", v"1.14")
         out = llgcf(transition(X86_64; decl=""), v)
-        @test has(out, load)
+        @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 8, !tbaa ![0-9]+, !invariant.load")
         @test count(l -> occursin(r"^call void @julia.safepoint\(ptr %safepoint\d*\)$", l), body(out)) == 2
         @test occursin(r"declare void @julia.safepoint\(ptr\) #\d+", out)
     end
@@ -176,7 +172,7 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     # a 32-bit target
     out = llgcf(transition(I686; decl=""), v"1.12", "task-gcstack=76;task-ptls=84;tls-safepoint=8;tls-gc-state=13")
     @test has(out, r"^%ptls_load\d* = load ptr, ptr %ptls_field\d*, align 4, !tbaa")
-    @test has(out, r"^%safepoint\d* = load ptr, ptr %\d+, align 4, !tbaa")
+    @test has(out, r"^%safepoint\d* = load atomic ptr, ptr %safepoint_addr\d* monotonic, align 4, !tbaa")
     @test has(out, r"^%\d+ = load atomic i8, ptr %gc_state monotonic, align 1$")
 
     # facts are read when needed
@@ -267,8 +263,9 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     out = llgcf(memory(X86_64, 32, 4, true), v"1.13", facts64)
     @test has(out, r"^%mem = call ptr addrspace\(10\) @julia.gc_alloc_memory\(")
 
-    # From Julia 1.14 on, the slot address of a rooted alloca is computed in the blocks that
-    # use it; the entry block's stays for the debug information that refers to it
+    # The slot address of a rooted alloca is computed in the blocks that use it, on every
+    # version (as from Julia 1.14 on, JuliaLang/julia#64681); the entry block's stays for
+    # the debug information that refers to it
     local_slot = """
         $X86_64
         declare ptr @julia.get_pgcstack()
@@ -305,8 +302,8 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     out = llgcf(local_slot, v"1.14", facts64)
     @test any(l -> occursin(slot, l), in_use_block(out))
     @test occursin(r"(#dbg_declare\(|@llvm\.dbg\.declare\(metadata )ptr %local\d*,", out)
-    out = llgcf(local_slot, v"1.13", facts64)
-    @test !any(l -> occursin(slot, l), in_use_block(out))
+    out = llgcf(local_slot, v"1.11", facts64)
+    @test any(l -> occursin(slot, l), in_use_block(out))
     @test occursin(r"(#dbg_declare\(|@llvm\.dbg\.declare\(metadata )ptr %local\d*,", out)
     # also through a `DIArgList`
     arglist = replace(local_slot,

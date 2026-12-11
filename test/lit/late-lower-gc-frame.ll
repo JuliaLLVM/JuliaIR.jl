@@ -25,7 +25,7 @@
 ; RUN: rm -f %t.ledger
 ; RUN: env JULIAIR_LEDGER=%t.ledger opt -passes='function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)' -S %t/lowering.ll -o /dev/null
 ; RUN: grep -c 'pass	jl-late-lower-gc-frame	julia=' %t.ledger | FileCheck --check-prefix=COUNT %s
-; COUNT: 7
+; COUNT: 8
 
 ;--- lowering.ll
 target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
@@ -40,6 +40,7 @@ declare void @julia.object_write_barrier(ptr addrspace(10), ...)
 declare ptr addrspace(10) @julia.typeof(ptr addrspace(10))
 declare void @safepoint()
 declare void @use(ptr addrspace(10))
+declare void @use4(ptr addrspace(10), ptr addrspace(10), ptr addrspace(10), ptr addrspace(10)) "gc-leaf-function"
 declare void @ext(ptr)
 
 ; allocations: Julia 1.10 doesn't pass the tag to julia.gc_alloc_bytes; the thread-local
@@ -47,8 +48,8 @@ declare void @ext(ptr)
 ; CHECK-LABEL: @alloc(
 ; V110: %ptls_field = getelementptr inbounds ptr, ptr %task, i64 16
 ; V110: %v = call ptr addrspace(10) @julia.gc_alloc_bytes(ptr %ptls_load, i64 8)
-; V110-NEXT: [[TAGADDR:%[0-9]+]] = getelementptr inbounds ptr addrspace(10), ptr addrspace(10) %v, i64 -1
-; V110-NEXT: store atomic ptr addrspace(10) @tag, ptr addrspace(10) [[TAGADDR]] unordered, align 8
+; V110-NEXT: %v.tag_addr = getelementptr inbounds ptr addrspace(10), ptr addrspace(10) %v, i64 -1
+; V110-NEXT: store atomic ptr addrspace(10) @tag, ptr addrspace(10) %v.tag_addr unordered, align 8
 ; V111: %ptls_field = getelementptr inbounds ptr, ptr %task, i64 16
 ; V112: %ptls_field = getelementptr inbounds i8, ptr %task, i32 168
 ; V113: %ptls_field = getelementptr inbounds i8, ptr %task, i32 168
@@ -74,7 +75,7 @@ top:
 }
 
 ; a and b are live at the first safepoint, only b at the second: from Julia 1.12 on,
-; a's slot is reset in between; slots are named from Julia 1.11 on
+; a's slot is reset in between
 ; CHECK-LABEL: @resets(
 ; CHECK: call void @safepoint()
 ; CHECK-NEXT: call void @use(ptr addrspace(10) %a)
@@ -96,6 +97,36 @@ top:
   ret void
 }
 
+; four adjacent slots die at the same safepoint: from Julia 1.12 on, they are reset with
+; one `memset` (JuliaLang/julia#64681, which the port applies to every version)
+; CHECK-LABEL: @reset_run(
+; CHECK: call void @use4(
+; V110-NEXT: call void @safepoint()
+; V111-NEXT: call void @safepoint()
+; V112-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; V112-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
+; V112-NEXT: call void @safepoint()
+; V113-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; V113-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
+; V113-NEXT: call void @safepoint()
+; V114-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; V114-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
+; V114-NEXT: call void @safepoint()
+define void @reset_run(ptr %task) {
+top:
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %a = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  %b = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  %c = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  %d = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  %e = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  call void @safepoint()
+  call void @use4(ptr addrspace(10) %a, ptr addrspace(10) %b, ptr addrspace(10) %c, ptr addrspace(10) %d)
+  call void @safepoint()
+  call void @use(ptr addrspace(10) %e)
+  ret void
+}
+
 ; an alloca of a root that is only stored after the last safepoint: from Julia 1.13 on,
 ; it doesn't need a GC frame
 ; CHECK-LABEL: @late_root(
@@ -114,11 +145,11 @@ top:
   ret void
 }
 
-; write barriers: lowered with names from Julia 1.12 on, checking whether the parent is
-; in the system image from 1.13 on, and only elided (lowered by FinalLowerGC) from 1.14 on
+; write barriers: lowered, checking whether the parent is in the system image from Julia
+; 1.13 on, and only elided (lowered by FinalLowerGC) from 1.14 on
 ; CHECK-LABEL: @barrier(
-; V110: [[BITS:%[0-9]+]] = and i64 {{%[0-9]+}}, 3
-; V110: icmp eq i64 {{%[0-9]+}}, 0
+; V110: %parent_bits = and i64 %parent.tag, 3
+; V110: %child_not_marked = icmp eq i64
 ; V111: %parent.tag = load atomic volatile i64
 ; V111: %child_not_marked = icmp eq i64
 ; V112: %parent_bits = and i64 %parent.tag, 3
@@ -145,7 +176,7 @@ top:
 
 ; typeof: the tag load is volatile from Julia 1.11 on
 ; CHECK-LABEL: @typeof(
-; V110: [[TAG:%[0-9]+]] = load atomic i64, ptr addrspace(10) {{%[0-9]+}} unordered, align 8
+; V110: %x.tag = load atomic i64, ptr addrspace(10) %x.tag_addr unordered, align 8
 ; V111: %x.tag = load atomic volatile i64, ptr addrspace(10) %x.tag_addr unordered, align 8
 ; CHECK: and i64 {{%.*}}, -16
 define ptr addrspace(10) @typeof(ptr addrspace(10) %x) {
@@ -167,10 +198,10 @@ top:
 ; V112: %gc_state = getelementptr inbounds i8, ptr %ptls_load, i32 25
 ; V112-NEXT: [[OLD:%[0-9]+]] = load atomic i8, ptr %gc_state monotonic, align 1
 ; V112-NEXT: store atomic i8 2, ptr %gc_state release, align 1
-; V112-NEXT: [[SPADDR:%[0-9]+]] = getelementptr inbounds i8, ptr %ptls_load, i32 16
-; V112-NEXT: %safepoint = load ptr, ptr [[SPADDR]], align 8
+; V112-NEXT: %safepoint_addr = getelementptr inbounds i8, ptr %ptls_load, i32 16
+; V112-NEXT: %safepoint = load atomic ptr, ptr %safepoint_addr monotonic, align 8
 ; V113: %gc_state = getelementptr inbounds i8, ptr %ptls, i32 25
-; V113: %safepoint = load atomic ptr, ptr {{%[0-9]+}} monotonic, align 8
+; V113: %safepoint = load atomic ptr, ptr %safepoint_addr monotonic, align 8
 ; V114: %gc_state = getelementptr inbounds i8, ptr %ptls, i32 128
 ; V114-NEXT: [[OLD:%[0-9]+]] = load atomic i8, ptr %gc_state monotonic, align 8
 ; V114: %safepoint_addr = getelementptr inbounds i8, ptr %ptls, i32 16
@@ -243,7 +274,7 @@ declare void @ext(ptr)
 ; CHECK-NOT: @julia.get_pgcstack()
 ; CHECK: call void @ext(ptr null)
 ; CHECK-NOT: @julia.get_pgcstack()
-; CHECK: %current_task2 = getelementptr inbounds i8, ptr [[PGCSTACK]], i32 -152
+; CHECK: %current_task{{[0-9]+}} = getelementptr inbounds i8, ptr [[PGCSTACK]], i32 -152
 ; CHECK-NOT: @julia.get_pgcstack()
 ; CHECK: call void @ext(ptr null)
 ; CHECK-NOT: @julia.get_pgcstack()

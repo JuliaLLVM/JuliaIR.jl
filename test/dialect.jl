@@ -90,32 +90,27 @@ end
     @test !d12.gc_frame_elision && d13.gc_frame_elision
     @test (d13.gc_return_roots, dm.gc_return_roots) == (:sret, :attribute)
     @test !d11.gc_slot_resets && d12.gc_slot_resets && d12.gc_prologue_store_elision
-    @test !d13.gc_slot_reset_runs && d14.gc_slot_reset_runs
-    @test !d13.gc_local_slot_addresses && d14.gc_local_slot_addresses
     @test d11.gc_root_allocas_first && !d12.gc_root_allocas_first
     @test !d12.gc_stack_argument && d13.gc_stack_argument
-    @test !d10.gc_names && d11.gc_names && !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
+    @test !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
     @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag
     @test Dialect(v"1.14.0-beta1") != Dialect(v"1.14.0-beta2")
-    @test d14.gc_alloc_allocsize && !dm.gc_alloc_allocsize
     @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)
     @test map(d -> d.gc_barrier_lowering, (d10, d11, d12, d13, dm)) ==
-          (:unnamed, :debug_named, :named, :image, :deferred)
+          (:plain, :plain, :plain, :image, :deferred)
     @test (d14.gc_final_barrier, dm.gc_final_barrier) == (:image, :levels)
     @test Dialect(v"1.14.0-beta1").gc_final_barrier === :image
     @test Dialect(v"1.14.0-beta2").gc_final_barrier === :levels
     @test !d14.gc_frame_slot_bytes && dm.gc_frame_slot_bytes
     @test map(d -> d.gc_transition_lowering, (d11, d12, d13, dm)) ==
           (:none, :pgcstack, :bundle, :bundle)
-    @test map(d -> d.gc_safepoint_load, (d12, d13, dm)) == (:plain, :monotonic, :monotonic_named)
     @test map(d -> d.gc_state_condition, (d10, d11, d12, d13, dm)) == (:and, :or, :ne, :ne, :ne)
 
     # LowerPTLS
     @test map(d -> d.ptls_stack_argument, (d12, d13)) == (:swiftself, :gcstack)
-    @test !d10.ptls_argument_takes_name && d11.ptls_argument_takes_name
     @test (d11.ptls_adopt_thread, d12.ptls_adopt_thread) ==
           ("ijl_adopt_thread", "ijl_autoinit_and_adopt_thread")
     @test (d13.ptls_image_offset_slot, dm.ptls_image_offset_slot) ==

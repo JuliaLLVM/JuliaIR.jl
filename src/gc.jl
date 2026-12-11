@@ -272,9 +272,6 @@ inaccessible_or_arg_mem_only() =
     LLVM.version() < v"16" ? EnumAttribute("inaccessiblemem_or_argmemonly") :
         EnumAttribute(MemoryEffects(argmem=:readwrite, inaccessiblemem=:readwrite))
 
-alloc_size_attr(elem_size_arg::Integer) =
-    EnumAttribute("allocsize", (UInt64(elem_size_arg) << 32) | 0xffffffff)
-
 # the attributes of allocation functions (`addGCAllocAttributes`)
 function add_gc_alloc_attributes!(g::GCCodegen, f::LLVM.Function)
     if g.dialect.gc_alloc_bytes_tag
@@ -434,20 +431,16 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
     # header that their size includes, which `allocsize` can't describe. Julia 1.14.0-beta1
     # and older claim it anyway, which lets LLVM take the object to extend past its end,
     # and the tag stored before it to be outside of it (JuliaLang/julia#65204).
-    if which in (:gc_alloc_bytes, :gc_alloc_typed)
-        # the type tag precedes the pointer they return, and lowered code reads it through
-        # that pointer; Julia 1.14 and older claim `allocsize` anyway
-        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_gc_alloc_attributes!(g, f)
-    elseif which in (:gc_big_alloc, :gc_small_alloc)
+    # `julia.gc_alloc_bytes` and the typed allocator have none either: the type tag
+    # precedes the pointer they return, and lowered code reads it through that pointer.
+    # Julia 1.14.0-beta2 and older claim it anyway (JuliaLang/julia#65504).
+    if which in (:gc_alloc_bytes, :gc_alloc_typed, :gc_big_alloc, :gc_small_alloc)
         add_gc_alloc_attributes!(g, f)
     elseif which === :gc_alloc_genericmemory
         # without `allocsize`: its size is that of the data, not of the object
         add_gc_alloc_attributes!(g, f)
-    elseif which === :gc_alloc_typed_reset_safe
-        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_reset_safe_gc_alloc_attributes!(f)
-    elseif which in (:gc_big_alloc_reset_safe, :gc_small_alloc_reset_safe)
+    elseif which in (:gc_alloc_typed_reset_safe, :gc_big_alloc_reset_safe,
+                     :gc_small_alloc_reset_safe)
         add_reset_safe_gc_alloc_attributes!(f)
     elseif which === :new_gc_frame
         push!(f.return_attributes, EnumAttribute("noalias"))
@@ -469,15 +462,14 @@ end
 
 # the address of the type tag of an object: the word before it (`EmitTagPtr`)
 function emit_tag_ptr!(g::GCCodegen, t::LLVMType, @nospecialize(v::Value))
-    name = g.dialect.gc_names ? LLVM.name(v) * ".tag_addr" : ""
-    return inbounds_gep!(g.builder, t, v, [ConstantInt(g.T_size, -1)], name)
+    return inbounds_gep!(g.builder, t, v, [ConstantInt(g.T_size, -1)],
+                         LLVM.name(v) * ".tag_addr")
 end
 
 # a load of the type tag of an object (`EmitLoadTag`)
 function emit_load_tag!(g::GCCodegen, @nospecialize(v::Value))
     addr = emit_tag_ptr!(g, g.T_size, v)
-    name = g.dialect.gc_names ? LLVM.name(v) * ".tag" : ""
-    load = load!(g.builder, g.T_size, addr, name; align=pointer_align(g),
+    load = load!(g.builder, g.T_size, addr, LLVM.name(v) * ".tag"; align=pointer_align(g),
                  ordering=LLVM.AtomicOrdering.Unordered,
                  volatile=g.dialect.gc_tag_load_volatile)
     load.metadata[LLVM.MD_tbaa] = tbaa_tags(g).tag
@@ -541,26 +533,17 @@ end
 # but not in the image's remembered set, 0 otherwise), which is `jl_gc_wb_must_remember`.
 # Returns the `julia.queue_gc_root` call.
 function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent::Value),
-                             children::Vector{<:Value}, lowering::Symbol, debug_info::Int)
+                             children::Vector{<:Value}, lowering::Symbol)
     builder = g.builder
     T_size = g.T_size
-    named = lowering in (:named, :image, :levels)
-    set_name!(v, name) = (lowering === :debug_named && debug_info >= 2 &&
-                          !(v isa LLVM.Constant)) && (v.name = name)
     position_before!(builder, ci; debug=true)
     par_tag = emit_load_tag!(g, parent)
-    par_bits = and!(builder, par_tag, ConstantInt(T_size, GC_OLD_MARKED),
-                    named ? "parent_bits" : "")
-    set_name!(par_bits, "parent_bits")
+    par_bits = and!(builder, par_tag, ConstantInt(T_size, GC_OLD_MARKED), "parent_bits")
     par_old_marked = icmp!(builder, LLVM.IntPredicate.EQ, par_bits,
-                           ConstantInt(T_size, GC_OLD_MARKED),
-                           named ? "parent_old_marked" : "")
-    set_name!(par_old_marked, "parent_old_marked")
+                           ConstantInt(T_size, GC_OLD_MARKED), "parent_old_marked")
     may_trig_term = split_block_and_insert_if_then!(par_old_marked, ci)
     position_before!(builder, may_trig_term; debug=true)
-    may_trig_block = may_trig_term.parent
-    named && (may_trig_block.name = "may_trigger_wb")
-    set_name!(may_trig_block, "may_trigger_wb")
+    may_trig_term.parent.name = "may_trigger_wb"
     if lowering === :levels
         par_threshold = and!(builder, par_tag, ConstantInt(T_size, GC_PERM_NOT_REMSET),
                              "parent_threshold")
@@ -573,7 +556,7 @@ function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent
                            "child_level")
         should_trigger = icmp!(builder, LLVM.IntPredicate.ULE, child_level, par_threshold,
                                "should_trigger_wb")
-        return emit_queue_root!(g, parent, should_trigger, may_trig_term, named, set_name!)
+        return emit_queue_root!(g, parent, should_trigger, may_trig_term)
     end
     par_is_image = nothing
     if lowering === :image
@@ -588,30 +571,24 @@ function emit_write_barrier!(g::GCCodegen, ci::Instruction, @nospecialize(parent
     any_child_not_marked = nothing
     for child in children
         child_bit = and!(builder, emit_load_tag!(g, child), ConstantInt(T_size, GC_MARKED),
-                         named ? "child_bit" : "")
-        set_name!(child_bit, "child_bit")
+                         "child_bit")
         child_not_marked = icmp!(builder, LLVM.IntPredicate.EQ, child_bit,
-                                 ConstantInt(T_size, 0),
-                                 lowering === :unnamed ? "" : "child_not_marked")
-        set_name!(child_not_marked, "child_not_marked")
+                                 ConstantInt(T_size, 0), "child_not_marked")
         any_child_not_marked = any_child_not_marked === nothing ? child_not_marked :
             or!(builder, any_child_not_marked, child_not_marked)
     end
     should_trigger = par_is_image === nothing ? any_child_not_marked :
         or!(builder, par_is_image, any_child_not_marked, "should_trigger_wb")
-    return emit_queue_root!(g, parent, should_trigger, may_trig_term, named, set_name!)
+    return emit_queue_root!(g, parent, should_trigger, may_trig_term)
 end
 
 # the slow path of a write barrier: queue the parent if `should_trigger`
 function emit_queue_root!(g::GCCodegen, @nospecialize(parent::Value),
-                          @nospecialize(should_trigger::Value), may_trig_term::Instruction,
-                          named::Bool, set_name!)
+                          @nospecialize(should_trigger::Value), may_trig_term::Instruction)
     builder = g.builder
     trig_term = split_block_and_insert_if_then!(should_trigger, may_trig_term;
                                                 weights=(1, 9))
-    trig_block = trig_term.parent
-    named && (trig_block.name = "trigger_wb")
-    set_name!(trig_block, "trigger_wb")
+    trig_term.parent.name = "trigger_wb"
     position_before!(builder, trig_term; debug=true)
     return call_intrinsic!(g, :queue_gc_root, Value[parent])
 end
@@ -661,18 +638,17 @@ function signal_page_from_ptls!(g::GCCodegen, @nospecialize(ptls::Value),
                                 tbaa::Union{Nothing,MDNode})
     T_ptr = LLVM.PointerType(AS_GENERIC)
     offset = g.layout.tls_safepoint
-    style = g.dialect.gc_safepoint_load
     psafepoint = if g.dialect.gc_ptls_gep === :pointer
         inbounds_gep!(g.builder, T_ptr, ptls,
-                      [ConstantInt(g.T_size, offset ÷ pointer_size(g))])
+                      [ConstantInt(g.T_size, offset ÷ pointer_size(g))], "safepoint_addr")
     else
         inbounds_gep!(g.builder, LLVM.Int8Type(), ptls,
-                      [ConstantInt(LLVM.Int32Type(), offset)],
-                      style === :monotonic_named ? "safepoint_addr" : "")
+                      [ConstantInt(LLVM.Int32Type(), offset)], "safepoint_addr")
     end
+    # other threads change the page (to suspend and resume this thread): an atomic load, as
+    # from Julia 1.13 on (JuliaLang/julia#58828)
     load = load!(g.builder, T_ptr, psafepoint, "safepoint"; align=pointer_align(g),
-                 ordering=style === :plain ? LLVM.AtomicOrdering.NotAtomic :
-                                             LLVM.AtomicOrdering.Monotonic)
+                 ordering=LLVM.AtomicOrdering.Monotonic)
     tbaa === nothing || tbaa_decorate!(tbaa_tags(g), tbaa, load)
     return load
 end
