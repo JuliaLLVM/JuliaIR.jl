@@ -3,6 +3,7 @@ module JuliaIR
 using LLVM, LLVM.IR, LLVM.Build, LLVM.Passes, LLVM.Analysis
 using LLVM: API, DataLayout, bit_size, storage_size, abi_size, abi_alignment, offsetof,
             intptr
+using PrecompileTools: @setup_workload, @compile_workload
 
 include("dialect.jl")
 include("registration.jl")
@@ -53,14 +54,23 @@ if ccall(:jl_generating_output, Cint, ()) != 0
     precompile(native_fact, (Symbol, String))
 end
 
-function __init__()
-    LEDGER[] = get(ENV, "JULIAIR_LEDGER", "")
+# The caches of what is specific to a process: the facts of the running Julia, and
+# registrations that hold callbacks.
+function clear_caches!()
     empty!(NATIVE_FACTS)
     empty!(POOL_CLASSES)
-    # (should precompiling this package fill them)
     empty!(DIALECTS)
     empty!(REGISTRATIONS)
     empty!(CPP_PASSES)
+    return
+end
+
+include("precompile.jl")
+
+function __init__()
+    LEDGER[] = get(ENV, "JULIAIR_LEDGER", "")
+    # (should precompiling this package fill them)
+    clear_caches!()
 end
 
 end

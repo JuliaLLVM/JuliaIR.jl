@@ -246,7 +246,10 @@ Run the `jlopt` driver in this process: parse the module from the input named in
 named by `-o`. Throws a [`JuliaIR.JloptError`](@ref) for usage errors, and the
 exception of a failing pass otherwise. See `bin/jlopt --help` for the options.
 """
-function jlopt(args::Vector{String}; stdin::IO=stdin, stdout::IO=stdout)
+function jlopt(args::Vector{String}; @nospecialize(stdin::IO=stdin),
+               @nospecialize(stdout::IO=stdout))
+    # (not specialized on the streams, which may be files, pipes or terminals, so that the
+    # code compiled by the precompilation workload serves them all)
     opts = parse_jlopt_args(args)
     opts.pipeline === nothing && throw(JloptError("no pipeline given; use -passes=..."))
     pipeline = opts.map_passes ? port_pipeline(opts.pipeline) : opts.pipeline
@@ -288,8 +291,8 @@ function jlopt(args::Vector{String}; stdin::IO=stdin, stdout::IO=stdout)
 end
 
 # run the pipeline on the input and write the output, except in a warm-up run
-function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String, stdout::IO;
-                   warmup::Bool=false)
+function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
+                   @nospecialize(stdout::IO); warmup::Bool=false)
     # Compile what this calls on every path before running it, as `@time` does. From Julia
     # 1.15 on, a callee on a path that might not run is otherwise compiled when first
     # called, and the warm-up doesn't write the output: the actual run would compile
@@ -380,8 +383,8 @@ function set_function_attributes!(mod::LLVM.Module, cpu::String, features::Strin
     return mod
 end
 
-function write_output(mod::LLVM.Module, opts::JloptOptions, stdout::IO)
-    function emit(io)
+function write_output(mod::LLVM.Module, opts::JloptOptions, @nospecialize(stdout::IO))
+    function emit(@nospecialize(io::IO))
         if opts.text
             print(io, string(mod))
         else
