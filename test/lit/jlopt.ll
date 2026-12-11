@@ -16,11 +16,12 @@
 ; RUN: opt -enable-new-pm=0 --opaque-pointers=1 -load libjulia-codegen%shlibext -RemoveNI -S %s | FileCheck %s
 ; RUN: opt -enable-new-pm=1 --opaque-pointers=1 --load-pass-plugin=libjulia-codegen%shlibext -passes=RemoveNI -S %s | FileCheck %s
 
-; overriding the triple (see also jlopt-target.ll), normalized like opt does, and a triple
-; LLVM has no target for
+; overriding the triple (see also jlopt-target.ll), normalized like opt does (an empty
+; one keeps the module's), and a triple LLVM has no target for
 ; RUN: opt -mtriple=x86_64-unknown-linux-gnu -passes=jl-remove-ni -S %s | FileCheck %s --check-prefix=TRIPLE
 ; TRIPLE: target triple = "x86_64-unknown-linux-gnu"
 ; RUN: opt -mtriple=x86_64-linux-gnu -passes=jl-remove-ni -S %s | FileCheck %s --check-prefix=TRIPLE
+; RUN: opt -mtriple=x86_64-linux-gnu -passes=jl-remove-ni %s | opt -mtriple= -passes=jl-remove-ni -S | FileCheck %s --check-prefix=TRIPLE
 ; RUN: opt -mtriple=nonsense-unknown-none -passes=jl-remove-ni -S %s 2>&1 | FileCheck %s --check-prefix=NOTARGET
 ; NOTARGET: jlopt: WARNING: failed to create target machine for 'nonsense-unknown-none'
 ; NOTARGET: target triple = "nonsense-unknown-none"

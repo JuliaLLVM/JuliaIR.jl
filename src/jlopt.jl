@@ -303,7 +303,8 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
     # writing it, and print that code's IR.
     Base.Experimental.@force_compile
     @dispose ctx=Context(; opaque_pointers=true) begin
-        triple = opts.triple === nothing ? nothing : LLVM.normalize(opts.triple)
+        # (like opt, an empty `-mtriple` keeps the module's triple)
+        triple = isempty(something(opts.triple, "")) ? nothing : LLVM.normalize(opts.triple)
         mod = parse_input(data, name)
         try
             triple === nothing || (mod.triple = triple)
