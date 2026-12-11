@@ -58,7 +58,6 @@ versions are fields of `JuliaIR.Dialect`:
 | pool allocator | `ijl_gc_pool_alloc(ptls, offset, osize)` | `ijl_gc_pool_alloc_instrumented(ptls, offset, osize, tag)` | `ijl_gc_small_alloc(ptls, offset, osize, tag)` | same | same | same |
 | big-object allocator | `ijl_gc_big_alloc(ptls, size)` | `ijl_gc_big_alloc_instrumented(ptls, size, tag)` | `ijl_gc_big_alloc(ptls, size, tag)` | same | same | same |
 | typed allocator | `ijl_gc_alloc_typed(ptls, size, null)` | `ijl_gc_alloc_typed(ptls, size, tag)` | same | same | same | same |
-| `allocsize` on the typed allocator | yes | yes | yes | yes | yes | no: the type tag precedes the pointer it returns, and lowered code reads it through that pointer (JuliaLang/julia#65504) |
 | frame slot addresses | `getelementptr inbounds` over pointers | same | same | same | same | for a constant slot, `getelementptr inbounds nuw` over bytes, the form InstCombine canonicalizes to (JuliaLang/julia#65275); Julia's pass only accepts constant slots, the port keeps the GEP over pointers for others |
 | alignment of allocations | none | the call's, at least a pointer's | same | same | same | same |
 | allocations and root queuing in a cancellation reset region (`!julia.reset_region`) | | | | | | the `_reset_safe` variants of the runtime functions |
@@ -104,6 +103,11 @@ Fixes of later Julia versions, applied to the IR of every version:
   The ports declare the allocators without it; like the C++ passes, they keep a
   declaration that the module already has as it is (with the attribute if the C++
   LateLowerGCFrame of an older version declared it).
+- Julia 1.15, backported to 1.14 after 1.14.0-beta2 (JuliaLang/julia#65504): the typed
+  allocator has no `allocsize` attribute either. It returns a pointer that the type tag
+  precedes, and lowered code reads the tag through that pointer, which the attribute
+  makes undefined. LateLowerGCFrame declares `julia.gc_alloc_bytes` without it for the
+  same reason. Existing declarations are kept as they are, as above.
 - Julia 1.13: the frame is aligned to what LateLowerGCFrame records on
   `julia.new_gc_frame` (an alloca with an alignment larger than 16 bytes that it moved into
   the frame). This package's LateLowerGCFrame records it on the IR of every version.

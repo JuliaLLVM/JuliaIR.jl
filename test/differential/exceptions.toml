@@ -112,15 +112,15 @@ decision = "docs/src/late_lower_gc_frame.md: Differences with Julia's C++ pass"
 [[LateLowerGCFrame]]
 julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
 side = "both"
-lines = '^(.*@ijl_gc_(?:pool|small|big)_alloc\w*\(.*\)) #\{ allocsize\(\d\) \}(.*)$'
+lines = '^(.*@(?:ijl_gc_(?:pool|small|big)_alloc\w*|ijl_gc_alloc_typed\w*|julia\.gc_alloc_bytes)\(.*\)) #\{ allocsize\(\d\) \}(.*)$'
 replace = '\1\2'
-reason = "the pool and big-object allocators have no `allocsize`, as from Julia 1.14.0-beta2 on: the size they take includes the header before the pointer they return (the C++ of 1.14.0-beta1 and older claims it; here the attribute is all the declaration has; both sides, as a declaration of the input is reused). LateLowerGCFrame declares `ijl_gc_small_alloc` from Julia 1.12 on, FinalLowerGC declares and calls the allocators; the pipelines inherit this"
+reason = "the pool and big-object allocators have no `allocsize`, as from Julia 1.14.0-beta2 on: the size they take includes the header before the pointer they return (the C++ of 1.14.0-beta1 and older claims it; here the attribute is all the declaration has; both sides, as a declaration of the input is reused). Nor do `julia.gc_alloc_bytes` and the typed allocator, as from Julia 1.15 on and on release-1.14 after 1.14.0-beta2 (JuliaLang/julia#65504): the type tag precedes the pointer they return, and lowered code reads it through that pointer. LateLowerGCFrame declares `ijl_gc_small_alloc` from Julia 1.12 on and `julia.gc_alloc_bytes`, FinalLowerGC declares and calls the allocators; the pipelines inherit this"
 decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
 
 [[LateLowerGCFrame]]
 julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
 side = "both"
-lines = '^(.*@ijl_gc_(?:pool|small|big)_alloc\w*\(.*\) #\{.*) allocsize\(\d\)(.*)$'
+lines = '^(.*@(?:ijl_gc_(?:pool|small|big)_alloc\w*|ijl_gc_alloc_typed\w*|julia\.gc_alloc_bytes)\(.*\) #\{.*) allocsize\(\d\)(.*)$'
 replace = '\1\2'
 reason = "as above, where the declaration has other attributes"
 decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
@@ -128,9 +128,9 @@ decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang
 [[LateLowerGCFrame]]
 julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
 side = "both"
-lines = '^(  %\d+ = call noalias nonnull (?:align \d+ )?)dereferenceable\(\d+\) (ptr(?: addrspace\(10\))? @ijl_gc_(?:pool|small|big)_alloc\w*\(.*)$'
+lines = '^(  %\d+ = call noalias nonnull (?:align \d+ )?)dereferenceable\(\d+\) (ptr(?: addrspace\(10\))? @(?:ijl_gc_(?:pool|small|big)_alloc\w*|julia\.gc_alloc_bytes)\(.*)$'
 replace = '\1\2'
-reason = "as above: in the pipelines, InstCombine derives from the C++'s `allocsize` that a pool allocation is dereferenceable for the size of the pool's objects, which includes the header"
+reason = "as above: in the pipelines, InstCombine derives from the C++'s `allocsize` that a pool allocation is dereferenceable for the size of the pool's objects, which includes the header, and a `julia.gc_alloc_bytes` that is left in the IR (as in late-lower-gc-alloc-zeroing.ll) for its size"
 decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
 
 [[LateLowerGCFrame]]

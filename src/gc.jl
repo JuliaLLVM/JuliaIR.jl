@@ -272,9 +272,6 @@ inaccessible_or_arg_mem_only() =
     LLVM.version() < v"16" ? EnumAttribute("inaccessiblemem_or_argmemonly") :
         EnumAttribute(MemoryEffects(argmem=:readwrite, inaccessiblemem=:readwrite))
 
-alloc_size_attr(elem_size_arg::Integer) =
-    EnumAttribute("allocsize", (UInt64(elem_size_arg) << 32) | 0xffffffff)
-
 # the attributes of allocation functions (`addGCAllocAttributes`)
 function add_gc_alloc_attributes!(g::GCCodegen, f::LLVM.Function)
     if g.dialect.gc_alloc_bytes_tag
@@ -434,20 +431,16 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
     # header that their size includes, which `allocsize` can't describe. Julia 1.14.0-beta1
     # and older claim it anyway, which lets LLVM take the object to extend past its end,
     # and the tag stored before it to be outside of it (JuliaLang/julia#65204).
-    if which in (:gc_alloc_bytes, :gc_alloc_typed)
-        # the type tag precedes the pointer they return, and lowered code reads it through
-        # that pointer; Julia 1.14 and older claim `allocsize` anyway
-        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_gc_alloc_attributes!(g, f)
-    elseif which in (:gc_big_alloc, :gc_small_alloc)
+    # `julia.gc_alloc_bytes` and the typed allocator have none either: the type tag
+    # precedes the pointer they return, and lowered code reads it through that pointer.
+    # Julia 1.14.0-beta2 and older claim it anyway (JuliaLang/julia#65504).
+    if which in (:gc_alloc_bytes, :gc_alloc_typed, :gc_big_alloc, :gc_small_alloc)
         add_gc_alloc_attributes!(g, f)
     elseif which === :gc_alloc_genericmemory
         # without `allocsize`: its size is that of the data, not of the object
         add_gc_alloc_attributes!(g, f)
-    elseif which === :gc_alloc_typed_reset_safe
-        g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_reset_safe_gc_alloc_attributes!(f)
-    elseif which in (:gc_big_alloc_reset_safe, :gc_small_alloc_reset_safe)
+    elseif which in (:gc_alloc_typed_reset_safe, :gc_big_alloc_reset_safe,
+                     :gc_small_alloc_reset_safe)
         add_reset_safe_gc_alloc_attributes!(f)
     elseif which === :new_gc_frame
         push!(f.return_attributes, EnumAttribute("noalias"))

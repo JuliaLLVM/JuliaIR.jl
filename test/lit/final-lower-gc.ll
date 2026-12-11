@@ -9,7 +9,7 @@
 ; RUN: opt -passes=FinalLowerGC -S %t/frames.ll | FileCheck %t/frames.ll --check-prefixes=CHECK,%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}
 ; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NEXT%}
 ; RUN: %if julia-1.10 %{ opt -passes=FinalLowerGC -S %t/alloc-1.10.ll | FileCheck %t/alloc-1.10.ll %}
-; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%},%if julia-ge-1.15 %{UNSIZED%} %else %{TYPED-ALLOCSIZE%} %}
+; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%} %}
 ; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%}%if julia-1.11 %{GCSTACK%}%if julia-1.12 %{GCSTACK%}%if julia-ge-1.13 %{USES%}
 ; RUN: opt -passes=FinalLowerGC -S %t/no-julia.ll | FileCheck %t/no-julia.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NONE%}
 ; RUN: %if julia-ge-1.13 %{ opt -passes=FinalLowerGC -S %t/gcstack-arg.ll | FileCheck %t/gcstack-arg.ll %}
@@ -193,16 +193,16 @@ declare noalias nonnull ptr addrspace(10) @julia.gc_alloc_bytes(ptr, i64) #0
 ; CHECK-NEXT: %empty = call noalias nonnull ptr addrspace(10) @ijl_gc_pool_alloc(ptr %ptls, i32 {{[0-9]+}}, i32 {{[0-9]+}}){{$}}
 ; CHECK-NEXT: %big = call noalias nonnull dereferenceable(100000) ptr addrspace(10) @ijl_gc_big_alloc(ptr %ptls, i64 100008){{$}}
 ; CHECK-NEXT: [[N:%[0-9]+]] = zext i32 %n to i64
-; CHECK-NEXT: %dynamic = call noalias nonnull dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], ptr null) #[[TYPED:[0-9]+]]
+; CHECK-NEXT: %dynamic = call noalias nonnull dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], ptr null){{$}}
 ; CHECK-NEXT: [[W:%[0-9]+]] = trunc i128 %w to i64
-; CHECK-NEXT: %wide = call noalias nonnull dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], ptr null) #[[TYPED]]
+; CHECK-NEXT: %wide = call noalias nonnull dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], ptr null){{$}}
 ; the metadata and the alignment of the intrinsic's call are dropped
 ; CHECK-NEXT: %aligned = call noalias nonnull dereferenceable(16) ptr addrspace(10) @ijl_gc_pool_alloc(ptr %ptls, i32 {{[0-9]+}}, i32 {{[0-9]+}}){{$}}
-; the pool and big-object allocators have no `allocsize` (as from Julia 1.14.0-beta2 on)
+; the allocators have no `allocsize` (as from Julia 1.14.0-beta2 on, and for the typed
+; one from 1.15 on)
 ; CHECK: declare noalias nonnull ptr addrspace(10) @ijl_gc_pool_alloc(ptr, i32, i32){{$}}
 ; CHECK: declare noalias nonnull ptr addrspace(10) @ijl_gc_big_alloc(ptr, i64){{$}}
-; CHECK: declare noalias nonnull ptr addrspace(10) @ijl_gc_alloc_typed(ptr, i64, ptr) #[[TYPED]]
-; CHECK: attributes #[[TYPED]] = { allocsize(1) }
+; CHECK: declare noalias nonnull ptr addrspace(10) @ijl_gc_alloc_typed(ptr, i64, ptr){{$}}
 define void @alloc(i32 %n, i128 %w) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
@@ -234,19 +234,16 @@ declare noalias nonnull ptr addrspace(10) @julia.gc_alloc_bytes(ptr, i64, i64) #
 ; SMALL-NEXT: %big = call noalias nonnull align 8 dereferenceable(100000) ptr addrspace(10) @ijl_gc_big_alloc(ptr %ptls, i64 100008, i64 1234)
 ; CHECK-SAME: #[[POOL]]{{$}}
 ; CHECK-NEXT: [[N:%[0-9]+]] = zext i32 %n to i64
-; TYPED-ALLOCSIZE-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[TYPED:[0-9]+]]
-; UNSIZED-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[POOL]]{{$}}
+; CHECK-NEXT: %dynamic = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[N]], i64 1234) #[[POOL]]{{$}}
 ; CHECK-NEXT: [[W:%[0-9]+]] = trunc i128 %w to i64
-; TYPED-ALLOCSIZE-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[TYPED]]
-; UNSIZED-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[POOL]]{{$}}
+; CHECK-NEXT: %wide = call noalias nonnull align 8 dereferenceable(8) ptr addrspace(10) @ijl_gc_alloc_typed(ptr %ptls, i64 [[W]], i64 1234) #[[POOL]]{{$}}
 ; the alignment of the intrinsic's call is kept, its metadata dropped
 ; CHECK-NEXT: %aligned = call noalias nonnull align 64 dereferenceable(16) ptr addrspace(10) @[[POOLFN]](ptr %ptls, i32 {{[0-9]+}}, i32 {{[0-9]+}}, i64 1234) #[[POOL]]{{$}}
-; The pool and big-object allocators have no `allocsize` (as from Julia 1.14.0-beta2 on):
-; their size includes the header before the pointer they return. From Julia 1.15 on, the
-; typed allocator has none either: it returns a pointer that the type tag precedes, which
-; lowered code reads through it.
+; The allocators have no `allocsize` (as from Julia 1.14.0-beta2 on, and for the typed
+; one from 1.15 on): the size of the pool and big-object allocators includes the header
+; before the pointer they return, and the typed allocator returns a pointer that the
+; type tag precedes, which lowered code reads through it.
 ; CHECK: attributes #[[POOL]] = { nounwind willreturn allockind("alloc") memory(argmem: read, inaccessiblemem: readwrite) }
-; TYPED-ALLOCSIZE: attributes #[[TYPED]] = { nounwind willreturn allockind("alloc") allocsize(1) memory(argmem: read, inaccessiblemem: readwrite) }
 define void @alloc(i32 %n, i128 %w) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
