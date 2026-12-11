@@ -70,12 +70,14 @@ never a data layout, so its results describe values of the running Julia. In ord
 
 ### Differences between Julia versions
 
-The dialect of the running Julia ([`JuliaIR.Dialect`](@ref)) describes what changed:
+The lowering changed between Julia versions. The dialect of the running Julia
+([`JuliaIR.Dialect`](@ref)) describes the change that the calling-convention queries
+depend on (`boxes_kinds`):
 
 | | 1.10, 1.11 | 1.12, 1.13 | 1.14 and later |
 |---|---|---|---|
-| `Ptr{T}` (`cpointer_type`) | integer (`i64`) | `ptr` | `ptr` |
-| aliases of `Union{}` (`bottom_aliases`) | none | `typeof(Union{})`, `Type{Union{}}` | `typeof(Union{})`, `Type{Union{}}` (a `Core.TypeEq`) |
+| `Ptr{T}` | integer (`i64`) | `ptr` | `ptr` |
+| aliases of `Union{}` | none | `typeof(Union{})`, `Type{Union{}}` | `typeof(Union{})`, `Type{Union{}}` (a `Core.TypeEq`) |
 | kinds (`boxes_kinds`): `DataType`, `Union`, `UnionAll`, `Core.TypeEq`, ... | lowered by their fields (`Union` is `[2 x ptr addrspace(10)]`) | same | boxed |
 
 Other differences follow from what the running Julia has, not from the dialect:

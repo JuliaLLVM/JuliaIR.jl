@@ -304,15 +304,7 @@ struct Dialect
     does (Julia 1.14 and later; before, code reads it where the runtime uses ELF TLS)."
     ptls_darwin_tls::Bool
 
-    # type lowering
-    "How `Ptr{T}` is lowered: `:integer` (an integer of the pointer's size; Julia 1.10 and
-    1.11) or `:pointer` (`ptr`)."
-    cpointer_type::Symbol
-    "Which types besides `Union{}` lower to `void` as aliases of the bottom type:
-    `:bottom` (none; Julia 1.10 and 1.11), `:typeofbottom_super` (`typeof(Union{})` and its
-    supertype `Type{Union{}}`; 1.12 and 1.13) or `:some_type` (`typeof(Union{})` and
-    `Type{Union{}}`, which is a `Core.TypeEq`)."
-    bottom_aliases::Symbol
+    # calling convention
     "Whether values of the kinds (`DataType`, `Union`, `UnionAll`, `typeof(Union{})` and,
     from Julia 1.14 on, `Core.TypeEq`/`Core.TypeEgal`) are always boxed, instead of being
     lowered like other immutable structs."
@@ -477,9 +469,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         ptls_exit_safepoint = minor >= v"1.12",
         ptls_image_offset_none = minor >= v"1.14" ? -1 : 0,
         ptls_darwin_tls = minor >= v"1.14",
-        cpointer_type = minor <= v"1.11" ? :integer : :pointer,
-        bottom_aliases = minor <= v"1.11" ? :bottom :
-                         minor >= v"1.14" ? :some_type : :typeofbottom_super,
         boxes_kinds = minor >= v"1.14",
         gc_final_module = minor == v"1.10",
         gc_final_skip_unused = minor >= v"1.13",
