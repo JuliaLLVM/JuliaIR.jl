@@ -221,7 +221,12 @@ julia --project=test test/compatibility/run.jl corpus
 ```
 
 `corpus.jl` obtains IR from the running Julia. The compatibility driver runs the ports'
-whole pipeline at levels 0 through 3 and verifies the results. It restores the source
+whole pipeline at levels 0 through 3 and verifies the results. A lowering port that does
+nothing still leaves valid IR, so the driver also checks that nothing uses a `julia.*`
+pseudo-function afterwards: Julia's pipeline lowers all of them at every level, such as
+the allocations, write barriers and GC frames of LateLowerGCFrame and FinalLowerGC
+(`julia.gc_alloc_obj`, `julia.write_barrier`, `julia.push_gc_frame`), LowerPTLS's
+`julia.get_pgcstack` and CPUFeatures' `julia.cpu.*`. It restores the source
 data layout after parsing, as required when carrying Julia IR to a newer LLVM. CI
 creates the corpus before selecting standalone LLVM, keeping input generation separate
 from processing it.
