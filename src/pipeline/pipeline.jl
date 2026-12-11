@@ -311,7 +311,10 @@ The text of Julia's optimization pipeline `p` (see [`JuliaIR.JuliaPipeline`](@re
 keyword arguments), for a pass builder with this package's passes registered.
 
 The text doesn't say which alias analyses the passes use, which Julia chooses by the
-optimization level (see [`JuliaIR.alias_analyses!`](@ref)).
+optimization level (see [`JuliaIR.alias_analyses!`](@ref)). It is spelled for the LLVM
+library that is active when it is built, and may mean something else to another one: built
+on Julia 1.10's LLVM 15, it has `sroa`, which LLVM 16 and later read as
+`sroa<modify-cfg>`.
 """
 function pipeline(p::JuliaPipeline)
     mpm = ModulePassManager()
