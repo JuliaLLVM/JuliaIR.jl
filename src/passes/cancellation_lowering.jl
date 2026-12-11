@@ -53,9 +53,6 @@ const CANCELLATION_RUNTIME_FACTS = (:task_gcstack, :task_ptls, :task_eh, :task_r
 const RESET_SAFE_INTRINSICS = ("llvm.lifetime.start", "llvm.lifetime.end",
                                "llvm.dbg.declare", "llvm.dbg.value", "llvm.dbg.label",
                                "llvm.assume", "llvm.expect", "llvm.prefetch")
-# `DbgInfoIntrinsic`, by name: LLVM 15 has no `llvm.dbg.assign`
-const DBG_INFO_INTRINSICS = ("llvm.dbg.declare", "llvm.dbg.value", "llvm.dbg.label",
-                             "llvm.dbg.assign")
 
 mutable struct CancellationLowering
     opts::PassOptions
@@ -342,7 +339,7 @@ function unsafe_points(p::CancellationLowering, instrumented::Bool, may_open_at_
             elseif inst isa LLVM.CallInst
                 callee = inst.called_function
                 id = callee === nothing ? nothing : intrinsic_id(callee)
-                id !== nothing && (LLVM.name(callee) in DBG_INFO_INTRINSICS ||
+                id !== nothing && (is_debug_intrinsic(callee) ||
                                    id == Intrinsic("llvm.lifetime.start") ||
                                    id == Intrinsic("llvm.lifetime.end")) &&
                     continue

@@ -18,9 +18,9 @@ declare void @llvm.memset.inline.p11.i64(ptr addrspace(11), i8, i64, i1)
 declare void @llvm.memcpy.p11.p11.i64(ptr addrspace(11), ptr addrspace(11), i64, i1)
 declare void @llvm.memmove.p0.p11.i64(ptr, ptr addrspace(11), i64, i1)
 
-; memset is redeclared for the new pointer, overloaded on the length (Julia's C++ pass
-; uses the type of the value operand, which gives an invalid call); attributes,
-; metadata and the debug location are kept
+; memset is redeclared for the new pointer, overloaded on the length (like Julia's C++
+; pass on master, JuliaLang/julia#65384; before, it used the type of the value operand,
+; which gives an invalid call); attributes, metadata and the debug location are kept
 ; CHECK-LABEL: @memset(
 ; CHECK-NEXT: %stack = alloca [4 x i64]
 ; CHECK-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %stack, i8 0, i64 %n, i1 false), !dbg !{{[0-9]+}}, !tbaa !{{[0-9]+}}
@@ -32,7 +32,8 @@ define void @memset(i64 %n) !dbg !5 {
   ret void
 }
 
-; memset.inline stays memset.inline (the C++ pass makes it a memset)
+; memset.inline stays memset.inline (before JuliaLang/julia#65384, the C++ pass made it a
+; memset)
 ; CHECK-LABEL: @memset_inline(
 ; CHECK: call void @llvm.memset.inline.p0.i64(ptr %stack, i8 0, i64 32, i1 false)
 define void @memset_inline() {

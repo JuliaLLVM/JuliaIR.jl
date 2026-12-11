@@ -185,8 +185,10 @@ end
 ## spelling of LLVM's passes
 #
 # What the C++ constructors of Julia's pipeline mean, as pipeline text on the LLVM that is
-# loaded. Where a version's `pipeline.cpp` predates that LLVM, its passes keep the meaning
-# they had on its own LLVM.
+# loaded. Where a version's `pipeline.cpp` predates that LLVM and a constructor's spelling
+# changed meaning (`SROAPass()`), the spelling of the meaning it had on its own LLVM is
+# used. Defaults that changed are not kept: InstCombine runs up to 1000 iterations on LLVM
+# 17 and older (Julia 1.10 and 1.11) and one from LLVM 18 on, whatever the version.
 
 # `SROAPass(SROAOptions::PreserveCFG)`, and `SROAPass()` on LLVM 15, which only has that
 # mode (Julia 1.10's pipeline uses the latter on any LLVM)
@@ -309,7 +311,10 @@ The text of Julia's optimization pipeline `p` (see [`JuliaIR.JuliaPipeline`](@re
 keyword arguments), for a pass builder with this package's passes registered.
 
 The text doesn't say which alias analyses the passes use, which Julia chooses by the
-optimization level (see [`JuliaIR.alias_analyses!`](@ref)).
+optimization level (see [`JuliaIR.alias_analyses!`](@ref)). It is spelled for the LLVM
+library that is active when it is built, and may mean something else to another one: built
+on Julia 1.10's LLVM 15, it has `sroa`, which LLVM 16 and later read as
+`sroa<modify-cfg>`.
 """
 function pipeline(p::JuliaPipeline)
     mpm = ModulePassManager()

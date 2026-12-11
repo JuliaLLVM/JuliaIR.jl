@@ -6,8 +6,9 @@
 # `src/llvm-propagate-addrspaces.cpp` (1.14) for every dialect: chains are lifted into
 # the common address space of their leaves (JuliaLang/julia#62807; Julia 1.13 and older
 # use the alloca address space, which is wrong for leaves elsewhere, e.g. constant
-# globals on GPUs), constant data's use lists are not walked, and the users of a leaf
-# that can't be lifted are poisoned only once (JuliaLang/julia#63992).
+# globals on GPUs), constant data's use lists are not walked, the users of a leaf that
+# can't be lifted are poisoned only once (JuliaLang/julia#63992), and a lifted memset keeps
+# its intrinsic and is declared with its length's type (JuliaLang/julia#65384, master).
 
 struct PropagateAddrspaces
     mod::LLVM.Module
@@ -210,10 +211,11 @@ function visit_memintrinsic!(p::PropagateAddrspaces, f::LLVM.Function, call::Ins
     end
     args[1] == dest && (!transfer || args[2] == src) && return
 
-    # the overload of the intrinsic for the new pointers. Unlike the C++ pass, keep
-    # `llvm.memset.inline` (C++ turns it into `llvm.memset`), and overload memset on the
-    # length's type (C++ uses the type of the value operand, which gives a declaration
-    # that doesn't match the call).
+    # the overload of the intrinsic for the new pointers: the call's own intrinsic,
+    # overloaded on the length's type for memset. This matches the C++ pass on master
+    # (JuliaLang/julia#65384); before that, it turned `llvm.memset.inline` into
+    # `llvm.memset` and overloaded memset on the type of the value operand, which gives a
+    # declaration that doesn't match the call.
     overloads = transfer ?
         LLVMType[args[1].value_type, args[2].value_type, args[3].value_type] :
         LLVMType[args[1].value_type, args[3].value_type]
