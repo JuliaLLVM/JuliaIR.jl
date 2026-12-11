@@ -120,9 +120,12 @@ const WORKLOAD_PIPELINES = [
 
 # Julia gives the modules of system and package images, which MultiVersioning clones, a
 # table of their functions and the targets in module flags: those of a module that holds
-# one function, with two targets that don't depend on the host
+# one function, with two targets that don't depend on the host, the second of which
+# clones functions with loops
 function multiversioning_ir(ir::String)
     fname = match(r"^define [^@]*(@(\"[^\"]+\"|[\w.$]+))\("m, ir)[1]
+    flags = encode_flags(MultiVersioningTarget("generic", ""; clone=(:loop,)),
+                         Dialect(VERSION))
     return ir * """
         @jl_fvars = global [1 x ptr] [ptr $fname]
         @jl_fvar_idxs = global [1 x i32] [i32 0]
@@ -133,7 +136,7 @@ function multiversioning_ir(ir::String)
         !9001 = !{i32 1, !"julia.mv.specs", !9002}
         !9002 = !{!9003, !9004}
         !9003 = !{!"generic", !"", i32 0, i32 0}
-        !9004 = !{!"generic", !"", i32 0, i32 0}
+        !9004 = !{!"generic", !"", i32 0, i32 $flags}
         """
 end
 
