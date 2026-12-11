@@ -295,7 +295,7 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
     @dispose ctx=Context(; opaque_pointers=true) begin
         mod = parse_input(data, name)
         try
-            opts.triple === nothing || (mod.triple = opts.triple)
+            opts.triple === nothing || (mod.triple = LLVM.normalize(opts.triple))
             # like opt, refuse broken input, and verify the output
             verify(mod)
             cpu, features = resolve_cpu(opts.cpu, opts.features)

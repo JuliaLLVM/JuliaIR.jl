@@ -10,10 +10,11 @@
 
 ; Like the code generator's, setjmp takes no savemask argument for a Windows triple. As
 ; in Julia's pass, the triple isn't normalized: `x86_64-w64-mingw32` (which Windows Julia
-; reports) isn't Windows to it, `x86_64-w64-windows-gnu` is. The runtime's setjmp name
-; is used whatever the triple.
+; reports) isn't Windows to it, `x86_64-w64-windows-gnu` is. (That triple is the module's:
+; like opt, jlopt normalizes the one of `-mtriple`.) The runtime's setjmp name is used
+; whatever the triple.
 ; RUN: opt -passes='function(CancellationLowering<task-gcstack=192;task-ptls=208;task-eh=224;task-reset-ctx=264;tls-safepoint=16;reset-ctx-size=224;reset-ctx-align=8;reset-ctx-gcstack=8;reset-ctx-eh=16;reset-ctx-mctx=32;setjmp=ijl_setjmp>)' -mtriple=x86_64-w64-windows-gnu -S %t/point.ll | FileCheck %t/point.ll --check-prefix=WINDOWS
-; RUN: opt -passes='function(CancellationLowering<task-gcstack=192;task-ptls=208;task-eh=224;task-reset-ctx=264;tls-safepoint=16;reset-ctx-size=224;reset-ctx-align=8;reset-ctx-gcstack=8;reset-ctx-eh=16;reset-ctx-mctx=32;setjmp=ijl_setjmp>)' -mtriple=x86_64-w64-mingw32 -S %t/point.ll | FileCheck %t/point.ll --check-prefix=MINGW
+; RUN: opt -passes='function(CancellationLowering<task-gcstack=192;task-ptls=208;task-eh=224;task-reset-ctx=264;tls-safepoint=16;reset-ctx-size=224;reset-ctx-align=8;reset-ctx-gcstack=8;reset-ctx-eh=16;reset-ctx-mctx=32;setjmp=ijl_setjmp>)' -S %t/point-mingw.ll | FileCheck %t/point-mingw.ll
 
 ; As with `getOrInsertFunction`, whatever global has setjmp's name is called, also an
 ; alias.
@@ -68,9 +69,22 @@ declare ptr @julia.get_pgcstack()
 ; WINDOWS-NEXT: %{{[0-9]+}} = call i32 @ijl_setjmp(ptr %cancel_mctx) #[[ATTR:[0-9]+]]
 ; WINDOWS: declare i32 @ijl_setjmp(ptr)
 ; WINDOWS: attributes #[[ATTR]] = { returns_twice }
-; MINGW-LABEL: @f(
-; MINGW: %{{[0-9]+}} = call i32 @ijl_setjmp(ptr %cancel_mctx, i32 0) #[[ATTR:[0-9]+]]
-; MINGW: declare i32 @ijl_setjmp(ptr, i32)
+define void @f() {
+entry:
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %r = call i32 @julia.cancellation_point()
+  ret void
+}
+
+;--- point-mingw.ll
+target triple = "x86_64-w64-mingw32"
+
+declare i32 @julia.cancellation_point()
+declare ptr @julia.get_pgcstack()
+
+; CHECK-LABEL: @f(
+; CHECK: %{{[0-9]+}} = call i32 @ijl_setjmp(ptr %cancel_mctx, i32 0) #[[ATTR:[0-9]+]]
+; CHECK: declare i32 @ijl_setjmp(ptr, i32)
 define void @f() {
 entry:
   %pgcstack = call ptr @julia.get_pgcstack()
