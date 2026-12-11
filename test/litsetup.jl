@@ -46,20 +46,41 @@ end
 
 lit_minor(v::VersionNumber) = "$(v.major).$(v.minor)"
 
-# The lit features named `julia-*` that `test/lit` can use: of the Julia versions
-# (`julia-1.12`, `julia-ge-1.12`), and `julia-llvm`. A misspelled or unknown one would
-# silently skip the RUN lines it gates.
-const LIT_JULIA_FEATURES = Set(["julia-llvm"; ["julia-$prefix$(lit_minor(v))" for v in JuliaIR.KNOWN_MINORS
-                                               for prefix in ("", "ge-")]])
+# The lit features of a dialect, for what changed in a patch release or a prerelease
+# rather than with a minor version: `dialect.<field>` for each field that is true, and
+# `dialect.<field>=<value>` for each field that is a symbol.
+function dialect_features(d::JuliaIR.Dialect)
+    features = String[]
+    for name in fieldnames(JuliaIR.Dialect)
+        value = getfield(d, name)
+        if value === true
+            push!(features, "dialect.$name")
+        elseif value isa Symbol
+            push!(features, "dialect.$name=$value")
+        end
+    end
+    return features
+end
 
-# the `julia-*` features named in lit test files that aren't known, as `file:line: feature`
+# The lit features named `julia-*` or `dialect.*` that `test/lit` can use: of the Julia
+# versions (`julia-1.12`, `julia-ge-1.12`), `julia-llvm`, and those of the dialects of the
+# known versions. A misspelled or unknown one would silently skip the RUN lines it gates.
+const LIT_JULIA_FEATURES = Set(["julia-llvm";
+                                ["julia-$prefix$(lit_minor(v))" for v in JuliaIR.KNOWN_MINORS
+                                 for prefix in ("", "ge-")];
+                                [f for v in JuliaIR.KNOWN_MINORS
+                                 for f in dialect_features(JuliaIR.Dialect(v))]])
+
+# the `julia-*` and `dialect.*` features named in lit test files that aren't known, as
+# `file:line: feature`
 function unknown_julia_features(dir::String)
     unknown = String[]
     for file in sort(readdir(dir; join=true))
         endswith(file, ".ll") || continue
         for (i, line) in enumerate(eachline(file))
             occursin(r"\b(RUN|REQUIRES|UNSUPPORTED|XFAIL)\b", line) || continue
-            for m in eachmatch(r"(?<![\w.-])julia-[\w.-]*", line)
+            # (the whole feature, as lit reads it: with the characters `-+=._` in it)
+            for m in eachmatch(r"(?<![-+=.\w])(julia-|dialect\.)[-+=.\w]*", line)
                 m.match in LIT_JULIA_FEATURES ||
                     push!(unknown, "$(basename(file)):$i: $(m.match)")
             end
@@ -111,6 +132,7 @@ function lit_params(; exec_root::String, bindir::String)
         # known ones
         "julia_minor" => lit_minor(JuliaIR.Dialect(VERSION).minor),
         "julia_minors" => join(lit_minor.(JuliaIR.KNOWN_MINORS), ","),
+        "dialect_features" => join(dialect_features(JuliaIR.Dialect(VERSION)), ","),
         # for lit's internal shell on Windows, with forward slashes (which Windows accepts,
         # and lit's lexer does not take for escapes)
         "jlopt_cmd" => join(map(arg -> "\"" * replace(arg, '\\' => '/') * "\"",

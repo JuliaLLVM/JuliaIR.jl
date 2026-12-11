@@ -137,9 +137,9 @@ end
 @testset "cleanup after the loop passes" begin
     # the function passes between the loop pass managers at levels 0 and 1, which Julia
     # 1.13 added, and which at level 0 are InstSimplify and SimplifyCFG from Julia 1.15 on
-    # (JuliaLang/julia#65388)
-    function cleanup(minor, level)
-        p = JuliaPipeline(minor, minor, level, true, PIPELINE_OPTIONS)
+    # (JuliaLang/julia#65388), and on release-1.14 from the build of its backport on
+    function cleanup(minor, level; julia=minor)
+        p = JuliaPipeline(minor, julia, level, true, PIPELINE_OPTIONS)
         passes = JuliaIR.loop_optimization!(FunctionPassManager(), p).passes
         return filter(pass -> !occursin(r"^(loop|Before|After)", pass), passes)
     end
@@ -149,7 +149,16 @@ end
     for minor in JuliaIR.KNOWN_MINORS
         at_level_1 = minor >= v"1.13" ? [simplifycfg, instcombine] : String[]
         @test cleanup(minor, 1) == at_level_1
-        @test cleanup(minor, 0) == (minor >= v"1.15" ? [instsimplify, simplifycfg] : at_level_1)
+        # (a minor version stands for its release, here)
+        @test cleanup(minor, 0) == (minor >= v"1.14" ? [instsimplify, simplifycfg] : at_level_1)
+    end
+    for julia in (v"1.14.0-beta2", v"1.14.0-beta2.80")
+        @test cleanup(v"1.14", 0; julia) == [simplifycfg, instcombine]
+    end
+    for julia in (v"1.14.0-beta2.81", v"1.14.0-beta2.124", v"1.14.0-beta3", v"1.14.0-rc1",
+                  v"1.14.0", v"1.14.1")
+        @test cleanup(v"1.14", 0; julia) == [instsimplify, simplifycfg]
+        @test cleanup(v"1.14", 1; julia) == [simplifycfg, instcombine]
     end
 end
 

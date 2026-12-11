@@ -281,8 +281,8 @@ barrier_children(p::FinalLowerGC, call::Instruction) =
            write_barrier_children(p.fns, call))
 
 # a write barrier (Julia 1.14 and later), the stock GC's: like Julia 1.13's in
-# LateLowerGCFrame (on 1.15 with the levels of permanent objects), without the children
-# that are null (a field that is cleared)
+# LateLowerGCFrame (from 1.14.0-beta2 on with the levels of permanent objects), without
+# the children that are null (a field that is cleared)
 function lower_write_barrier!(p::FinalLowerGC, target::Instruction)
     parent = target.arguments[1]
     children = barrier_children(p, target)

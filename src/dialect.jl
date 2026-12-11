@@ -23,8 +23,12 @@ Julia, so they use `Dialect(VERSION)`, with the policies of their options; const
 the dialect of another version is useful to inspect how the versions differ.
 
 Every Julia version from 1.10 up to the newest version this package knows about has a
-dialect; a prerelease like `v"1.13.0-DEV.123"` has the dialect of the release it
-precedes. Newer versions, including the development version (Julia master), get the
+dialect. It is that of the version's minor version (a prerelease like
+`v"1.13.0-DEV.123"` counts as the release it precedes), with the changes of the IR or of
+the runtime that were backported to that minor version up to this version: a change
+backported to Julia 1.14.0-beta2 is part of the dialect of 1.14.0-beta2, 1.14.0 and
+1.14.1, but not of 1.14.0-beta1, so the versions of a minor version can have different
+dialects. Newer versions, including the development version (Julia master), get the
 newest known version's dialect: a new minor version starts out emitting the same IR as
 its predecessor, and only diverges as changes land on master.
 
@@ -220,9 +224,8 @@ struct Dialect
     allocation attributes (Julia 1.11 and later)."
     gc_alloc_bytes_tag::Bool
     "Whether the runtime's small and big allocators set the type tag of the objects they
-    allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` and the
-    allocators have no `allocsize` attribute, as the size they take includes the header
-    that precedes the pointer they return (Julia 1.15 and later; JuliaLang/julia#65204)."
+    allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` (Julia
+    1.14.0-beta2 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
     "Whether `julia.gc_alloc_bytes` and the runtime's typed allocator have an `allocsize`
     attribute (Julia 1.14 and older; from 1.15 on they have none, as the type tag precedes
@@ -243,8 +246,9 @@ struct Dialect
     gc_barrier_lowering::Symbol
     "How FinalLowerGC lowers write barriers (Julia 1.14 and later): `:image` (the parent
     is queued if it is in the system image but not yet in its remembered set, or a child
-    isn't marked; 1.14) or `:levels` (if the lowest level of the children, of young, old
-    and permanent objects, is at most the parent's threshold; 1.15 and later)."
+    isn't marked; 1.14 up to 1.14.0-beta1) or `:levels` (if the lowest level of the
+    children, of young, old and permanent objects, is at most the parent's threshold;
+    1.14.0-beta2 and later; JuliaLang/julia#64913)."
     gc_final_barrier::Symbol
     "How calls with a `gc-transition` operand bundle are lowered: `:none` (the bundle is
     dropped; Julia 1.11 and older), `:pgcstack` (the GC state is switched through the
@@ -335,12 +339,6 @@ struct Dialect
     later)."
     gc_alloc_reset_safe::Bool
 
-    # RemoveJuliaAddrspaces
-    "Whether RemoveJuliaAddrspaces (and RemoveAddrspaces) moves the bodies of functions
-    without address-taken blocks into their replacements instead of cloning them, which
-    keeps the order of the uses of their instructions and blocks (Julia 1.15 and later)."
-    remove_addrspaces_moves_bodies::Bool
-
     # policies
     "DemoteFloat16 policies, see [`JuliaIR.Dialect`](@ref)."
     fp16::Symbol
@@ -399,6 +397,9 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
     fp16_rule = minor == v"1.10" ? :target_features :
                 minor == v"1.11" ? :target_features_bf16 : :attributes
 
+    # a change of Julia `first`'s minor version, also in the versions it was backported to
+    since(first, backports...) = has_change(julia, minor, first, backports...)
+
     return Dialect(;
         julia,
         minor,
@@ -446,12 +447,12 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_names = minor >= v"1.11",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
-        gc_alloc_sets_tag = minor >= v"1.15",
+        gc_alloc_sets_tag = since(v"1.15", v"1.14.0-beta2"),
         gc_alloc_allocsize = minor <= v"1.14",
         gc_extract_simplify = minor >= v"1.12",
         gc_ptls_gep = minor <= v"1.11" ? :pointer : :byte,
         gc_barrier_lowering,
-        gc_final_barrier = minor >= v"1.15" ? :levels : :image,
+        gc_final_barrier = since(v"1.15", v"1.14.0-beta2") ? :levels : :image,
         gc_transition_lowering,
         gc_safepoint_load = minor >= v"1.14" ? :monotonic_named :
                             minor == v"1.13" ? :monotonic : :plain,
@@ -477,7 +478,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_alloc_entry_points = minor == v"1.10" ? :pool :
                                 minor == v"1.11" ? :pool_instrumented : :small,
         gc_alloc_reset_safe = minor >= v"1.15",
-        remove_addrspaces_moves_bodies = minor >= v"1.15",
         fp16,
         bf16,
         gc_barrier)
@@ -491,12 +491,27 @@ function dialect_minor(julia::VersionNumber)
     return min(minor, NEWEST_MINOR)
 end
 
-# dialects are compared by what they describe, not by the version they were requested with
-function Base.:(==)(a::Dialect, b::Dialect)
-    a.minor == b.minor && a.fp16 == b.fp16 && a.bf16 == b.bf16 && a.gc_barrier == b.gc_barrier
+# Whether Julia `julia`, whose dialect is that of `minor`, has a change that came with
+# Julia `first`'s minor version, or with one of `backports`: the first versions of older
+# minor versions that have it, patch releases (`v"1.13.5"`) or prereleases
+# (`v"1.14.0-beta2"`, which precedes the release candidates, and follows the development
+# builds `v"1.14.0-DEV.*"`).
+function has_change(julia::VersionNumber, minor::VersionNumber, first::VersionNumber,
+                    backports::VersionNumber...)
+    minor >= VersionNumber(first.major, first.minor) && return true
+    return any(backports) do version
+        (julia.major, julia.minor) == (version.major, version.minor) && julia >= version
+    end
 end
+
+# dialects are compared by what they describe, not by the version they were requested
+# with: the versions of a minor version have the same dialect unless one has a backport
+# that the other doesn't
+const DESCRIBING_FIELDS = filter(!=(:julia), fieldnames(Dialect))
+Base.:(==)(a::Dialect, b::Dialect) =
+    all(name -> getfield(a, name) == getfield(b, name), DESCRIBING_FIELDS)
 Base.hash(d::Dialect, h::UInt) =
-    hash(d.minor, hash(d.fp16, hash(d.bf16, hash(d.gc_barrier, hash(Dialect, h)))))
+    foldr((name, h) -> hash(getfield(d, name), h), DESCRIBING_FIELDS; init=hash(Dialect, h))
 
 function Base.show(io::IO, d::Dialect)
     print(io, "JuliaIR.Dialect(v\"", d.julia, "\"")

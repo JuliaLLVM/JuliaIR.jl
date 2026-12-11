@@ -148,9 +148,10 @@ end
 # Rebuild `mod` with the address space `as` of every pointer type replaced by `asmap(as)`
 # (C++ `removeAddrspaces`). `am` is the module analysis manager of the pipeline, or
 # `nothing`; the analyses of the functions that are deleted are removed from it.
-# With `move_bodies` (Julia 1.15 and later), the bodies of functions without address-taken
-# blocks are moved instead of cloned.
-function remove_addrspaces!(mod::LLVM.Module, am, asmap; move_bodies::Bool=false)
+# The bodies of functions without address-taken blocks are moved instead of cloned, which
+# keeps the order of the uses of their instructions and blocks (as Julia does from
+# 1.14.0-beta2 on, JuliaLang/julia#65016; older versions clone every body).
+function remove_addrspaces!(mod::LLVM.Module, am, asmap)
     r = AddrspaceRemapper(asmap)
     @dispose vmap=ValueMap() begin
         m = AddrspaceMaterializer(r, vmap)
@@ -229,7 +230,7 @@ function remove_addrspaces!(mod::LLVM.Module, am, asmap; move_bodies::Bool=false
                 new_arg.name = arg.name
                 vmap[arg] = new_arg
             end
-            if !move_bodies || any(bb -> bb.address_taken, f.blocks)
+            if any(bb -> bb.address_taken, f.blocks)
                 clone_into!(new, f; value_map=vmap, type_mapper=r, materializer=m,
                             changes=LLVM.CloneFunctionChangeType.GlobalChanges)
             else
@@ -304,14 +305,12 @@ remove_julia_addrspace(as::Int) = is_special_addrspace(as) ? AS_GENERIC : as
 
 const REMOVE_JULIA_ADDRSPACES =
     define_pass("jl-remove-addrspaces", :module,
-                (mod, am, opts) -> remove_addrspaces!(mod, am, remove_julia_addrspace;
-                    move_bodies=opts.dialect.remove_addrspaces_moves_bodies);
+                (mod, am, opts) -> remove_addrspaces!(mod, am, remove_julia_addrspace);
                 required=true, cpp_name="RemoveJuliaAddrspaces")
 
 const REMOVE_ADDRSPACES =
     define_pass("jl-remove-all-addrspaces", :module,
-                (mod, am, opts) -> remove_addrspaces!(mod, am, remove_all_addrspace;
-                    move_bodies=opts.dialect.remove_addrspaces_moves_bodies);
+                (mod, am, opts) -> remove_addrspaces!(mod, am, remove_all_addrspace);
                 required=true, cpp_name="RemoveAddrspaces")
 
 """
@@ -355,7 +354,6 @@ C++ pass.
 RemoveAddrspacesPass(; ports::Union{Nothing,Bool}=nothing, kwargs...) =
     make_pass(REMOVE_ADDRSPACES, ports; kwargs...)
 function RemoveAddrspacesPass(asmap; ports::Union{Nothing,Bool}=nothing, kwargs...)
-    impl = (mod, am, opts) -> remove_addrspaces!(mod, am, asmap;
-        move_bodies=opts.dialect.remove_addrspaces_moves_bodies)
+    impl = (mod, am, opts) -> remove_addrspaces!(mod, am, asmap)
     return make_pass(with_impl(REMOVE_ADDRSPACES, impl), ports; configured=true, kwargs...)
 end

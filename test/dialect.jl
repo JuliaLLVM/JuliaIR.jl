@@ -27,6 +27,17 @@ using JuliaIR: Dialect
     @test Dialect(v"2.0").minor == v"1.15"
 end
 
+@testset "backports" begin
+    # a change of 1.15 that 1.14.0-beta2 and 1.13.5 backported
+    has(v) = JuliaIR.has_change(v, JuliaIR.dialect_minor(v), v"1.15", v"1.14.0-beta2", v"1.13.5")
+    @test has(v"1.15.0-DEV.1") && has(v"1.15.2") && has(v"1.16.0-DEV.3")
+    @test has(v"1.14.0-beta2") && has(v"1.14.0-beta3") && has(v"1.14.0-rc1") &&
+          has(v"1.14.0") && has(v"1.14.2")
+    @test !has(v"1.14.0-DEV.3782") && !has(v"1.14.0-alpha3") && !has(v"1.14.0-beta1")
+    @test has(v"1.13.5") && has(v"1.13.6") && !has(v"1.13.4") && !has(v"1.13.0-rc4")
+    @test !has(v"1.12.9") && !has(v"1.10.20")
+end
+
 @testset "drift" begin
     d10, d11, d12, d13, d14, dm = Dialect.((v"1.10", v"1.11", v"1.12", v"1.13", v"1.14.0-DEV",
                                             v"1.15.0-DEV"))
@@ -86,12 +97,16 @@ end
     @test !d10.gc_names && d11.gc_names && !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
+    @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag
+    @test Dialect(v"1.14.0-beta1") != Dialect(v"1.14.0-beta2")
     @test d14.gc_alloc_allocsize && !dm.gc_alloc_allocsize
     @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)
     @test map(d -> d.gc_barrier_lowering, (d10, d11, d12, d13, dm)) ==
           (:unnamed, :debug_named, :named, :image, :deferred)
     @test (d14.gc_final_barrier, dm.gc_final_barrier) == (:image, :levels)
+    @test Dialect(v"1.14.0-beta1").gc_final_barrier === :image
+    @test Dialect(v"1.14.0-beta2").gc_final_barrier === :levels
     @test !d14.gc_frame_slot_bytes && dm.gc_frame_slot_bytes
     @test map(d -> d.gc_transition_lowering, (d11, d12, d13, dm)) ==
           (:none, :pgcstack, :bundle, :bundle)

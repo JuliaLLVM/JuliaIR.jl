@@ -16,8 +16,8 @@ required module passes. `JuliaIR.RemoveAddrspacesPass(asmap)` takes the mapping 
 function from an address space to another (`as -> as == 3 ? 0 : as`); in a pipeline, the
 pass always maps every address space to 0.
 
-The port uses the same rules for every Julia version from 1.10 on, except for the order
-of uses (Julia 1.15, below). It includes the debug-info fixes added in Julia 1.13, as
+The port uses the same rules for every Julia version from 1.10 on. It includes the
+debug-info fixes added in Julia 1.13 and the order of uses of Julia 1.14.0-beta2, as
 described below.
 
 ## How it works
@@ -31,11 +31,12 @@ To keep types and uses consistent, the pass rebuilds the module:
    aliasees are mapped onto the new values with LLVM's value mapper (LLVM.jl's
    `map_value` and `clone_into!`), and so are the metadata of the global values and the
    named metadata. Constant expressions are rebuilt; an address space cast that becomes
-   a cast to the same address space is folded away. From Julia 1.15 on, Julia's pass
-   moves the bodies of functions without address-taken blocks instead of cloning them
-   (JuliaLang/julia#65016), so that their instructions and blocks keep the order of their
-   uses, which later passes and the printed `; preds =` lists depend on. The port does
-   the same, with LLVM.jl's `clone_attributes_into!` and `remap_instructions!`.
+   a cast to the same address space is folded away. The bodies of functions without
+   address-taken blocks are moved instead of cloned, as Julia's pass does from Julia
+   1.14.0-beta2 on (JuliaLang/julia#65016), so that their instructions and blocks keep
+   the order of their uses, which later passes and the printed `; preds =` lists depend
+   on. The port does this on every version, with LLVM.jl's `clone_attributes_into!` and
+   `remap_instructions!`.
 3. Address space casts between equal address spaces are removed from the function
    bodies, the old global values are deleted, and intrinsics whose overloaded types
    changed are renamed after their new types (`llvm.memcpy.p10.p10.i64` becomes
@@ -57,6 +58,11 @@ manager.
 
 ## Differences with Julia's C++ passes
 
+- The bodies of functions without address-taken blocks are moved, on every Julia
+  version (see above). Julia's pass of 1.14.0-beta1 and older clones them, which puts
+  the uses of a value in the order of their users instead of keeping the order they had:
+  it changes the order of the predecessors printed in `; preds =` and that later passes
+  see, not the code.
 - The compile units of `!llvm.dbg.cu` are mapped to themselves, for every Julia version.
   From LLVM 20 on, cloning a function only does so for the compile units that it visits,
   so one that only the subprograms of inlined code refer to would be duplicated, and the

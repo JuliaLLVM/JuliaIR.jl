@@ -1503,8 +1503,9 @@ end
     str = remove(JuliaIR.RemoveAddrspacesPass(as -> as in (1, 3) ? as + 2 : as; ports=true))
     @test occursin("define ptr addrspace(5) @f(ptr addrspace(10) %p, ptr addrspace(5) %q, ptr addrspace(3) %r)", str)
 
-    # From Julia 1.15 on, the blocks and instructions of a function keep the order of their
-    # uses (the bodies are moved), which here differs from that of the users
+    # The blocks and instructions of a function keep the order of their uses (the bodies
+    # are moved, as by Julia from 1.14.0-beta2 on), which here differs from that of the
+    # users
     preds_ir = """
         define ptr addrspace(10) @f(i1 %c, ptr addrspace(10) %x) {
         top:
@@ -1517,19 +1518,16 @@ end
         a:
           br label %join
         }"""
-    for move_bodies in (false, true)
-        @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, preds_ir) begin
-            f = mod.functions["f"]
-            # make the branch of %b the first use of %join
-            br = LLVM.terminator(collect(f.blocks)[3])
-            LLVM.operands(br)[1] = collect(f.blocks)[2]
-            @test occursin("; preds = %b, %a", string(f))
-            JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace;
-                                       move_bodies)
-            str = string(mod.functions["f"])
-            @test occursin(move_bodies ? "; preds = %b, %a" : "; preds = %a, %b", str)
-            @test occursin("phi ptr [ %x, %a ], [ %x, %b ]", str)
-        end
+    @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, preds_ir) begin
+        f = mod.functions["f"]
+        # make the branch of %b the first use of %join
+        br = LLVM.terminator(collect(f.blocks)[3])
+        LLVM.operands(br)[1] = collect(f.blocks)[2]
+        @test occursin("; preds = %b, %a", string(f))
+        JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace)
+        str = string(mod.functions["f"])
+        @test occursin("; preds = %b, %a", str)
+        @test occursin("phi ptr [ %x, %a ], [ %x, %b ]", str)
     end
     # also with a mapping of our own
     @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, preds_ir) begin
@@ -1537,41 +1535,33 @@ end
         br = LLVM.terminator(collect(f.blocks)[3])
         LLVM.operands(br)[1] = collect(f.blocks)[2]
         run!(JuliaIR.RemoveAddrspacesPass(as -> as == 10 ? 0 : as; ports=true), mod)
-        moves = JuliaIR.Dialect(VERSION).remove_addrspaces_moves_bodies
-        @test occursin(moves ? "; preds = %b, %a" : "; preds = %a, %b",
-                       string(mod.functions["f"]))
+        @test occursin("; preds = %b, %a", string(mod.functions["f"]))
     end
     # functions whose blocks have their address taken are still cloned
     taken_ir = replace(preds_ir,
         "  br i1 %c, label %a, label %b" =>
         "  %dst = select i1 %c, ptr blockaddress(@f, %join), ptr blockaddress(@f, %b)\n  indirectbr ptr %dst, [label %join, label %b, label %a]",
         "[ %x, %a ], [ %x, %b ]" => "[ %x, %a ], [ %x, %b ], [ %x, %top ]")
-    taken = map((false, true)) do move_bodies
-        @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, taken_ir) begin
-            f = mod.functions["f"]
-            br = LLVM.terminator(collect(f.blocks)[3])
-            LLVM.operands(br)[1] = collect(f.blocks)[2]
-            @test verify(mod) === nothing
-            JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace;
-                                       move_bodies)
-            @test verify(mod) === nothing
-            string(mod.functions["f"])
-        end
+    @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, taken_ir) begin
+        f = mod.functions["f"]
+        br = LLVM.terminator(collect(f.blocks)[3])
+        LLVM.operands(br)[1] = collect(f.blocks)[2]
+        @test verify(mod) === nothing
+        JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace)
+        @test verify(mod) === nothing
+        str = string(mod.functions["f"])
+        @test occursin("indirectbr", str)
     end
-    @test occursin("indirectbr", taken[1]) && taken[1] == taken[2]
     # inline assembly, which LLVM.jl types as a `Constant` but isn't a `User` to LLVM
     @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, """
             define void @f() {
               call void asm sideeffect "nop", ""()
               ret void
             }""") begin
-        JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace;
-                                   move_bodies=true)
+        JuliaIR.remove_addrspaces!(mod, nothing, JuliaIR.remove_julia_addrspace)
         @test verify(mod) === nothing
         @test occursin("call void asm sideeffect \"nop\", \"\"()", string(mod))
     end
-    @test JuliaIR.Dialect(v"1.15").remove_addrspaces_moves_bodies
-    @test !JuliaIR.Dialect(v"1.14").remove_addrspaces_moves_bodies
 
     # errors of the mapping are rethrown
     @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, ir) begin

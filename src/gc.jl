@@ -8,7 +8,7 @@
 ## constants of Julia's runtime (the same on every target)
 
 # GC bits in an object's header word (`julia_internal.h`); GC_IN_IMAGE_REMSET since 1.13,
-# replaced by GC_PERM and GC_PERM_NOT_REMSET in 1.15
+# replaced by GC_PERM and GC_PERM_NOT_REMSET in 1.14.0-beta2
 const GC_MARKED = 1
 const GC_OLD_MARKED = 3
 const GC_IN_IMAGE = 4
@@ -430,19 +430,16 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
         return existing
     end
     f = LLVM.Function(g.mod, name, gc_declaration_type(g, which))
-    # the small and big allocators return a pointer past the header that their size
-    # includes, which `allocsize` can't describe; Julia 1.14 and older claim it anyway
-    header_allocsize = !g.dialect.gc_alloc_sets_tag
+    # The small and big allocators have no `allocsize`: they return a pointer past the
+    # header that their size includes, which `allocsize` can't describe. Julia 1.14.0-beta1
+    # and older claim it anyway, which lets LLVM take the object to extend past its end,
+    # and the tag stored before it to be outside of it (JuliaLang/julia#65204).
     if which in (:gc_alloc_bytes, :gc_alloc_typed)
         # the type tag precedes the pointer they return, and lowered code reads it through
         # that pointer; Julia 1.14 and older claim `allocsize` anyway
         g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
         add_gc_alloc_attributes!(g, f)
-    elseif which === :gc_big_alloc
-        header_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_gc_alloc_attributes!(g, f)
-    elseif which === :gc_small_alloc
-        header_allocsize && push!(f.function_attributes, alloc_size_attr(2))
+    elseif which in (:gc_big_alloc, :gc_small_alloc)
         add_gc_alloc_attributes!(g, f)
     elseif which === :gc_alloc_genericmemory
         # without `allocsize`: its size is that of the data, not of the object
@@ -450,11 +447,7 @@ function get_or_declare(g::GCCodegen, which::Symbol; check::Bool=false)
     elseif which === :gc_alloc_typed_reset_safe
         g.dialect.gc_alloc_allocsize && push!(f.function_attributes, alloc_size_attr(1))
         add_reset_safe_gc_alloc_attributes!(f)
-    elseif which === :gc_big_alloc_reset_safe
-        header_allocsize && push!(f.function_attributes, alloc_size_attr(1))
-        add_reset_safe_gc_alloc_attributes!(f)
-    elseif which === :gc_small_alloc_reset_safe
-        header_allocsize && push!(f.function_attributes, alloc_size_attr(2))
+    elseif which in (:gc_big_alloc_reset_safe, :gc_small_alloc_reset_safe)
         add_reset_safe_gc_alloc_attributes!(f)
     elseif which === :new_gc_frame
         push!(f.return_attributes, EnumAttribute("noalias"))
