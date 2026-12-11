@@ -23,13 +23,14 @@ Julia, so they use `Dialect(VERSION)`, with the policies of their options; const
 the dialect of another version is useful to inspect how the versions differ.
 
 Every Julia version from 1.10 up to the newest version this package knows about has a
-dialect; a prerelease like `v"1.13.0-DEV.123"` has the dialect of the release it
-precedes. Newer versions, including the development version (Julia master), get the
+dialect. It is that of the version's minor version (a prerelease like
+`v"1.13.0-DEV.123"` counts as the release it precedes), with the changes of the IR or of
+the runtime that were backported to that minor version up to this version: a change
+backported to Julia 1.14.0-beta2 is part of the dialect of 1.14.0-beta2, 1.14.0 and
+1.14.1, but not of 1.14.0-beta1, so the versions of a minor version can have different
+dialects. Newer versions, including the development version (Julia master), get the
 newest known version's dialect: a new minor version starts out emitting the same IR as
-its predecessor, and only diverges as changes land on master. A change of the IR or of
-the runtime that a patch release or a prerelease backported (e.g., to Julia
-1.14.0-beta2) is part of the dialect of that version and the later versions of its minor
-version, so the versions of a minor version can have different dialects.
+its predecessor, and only diverges as changes land on master.
 
 The dialect only describes Julia's IR. What depends on the version of LLVM (e.g., the
 signature of the lifetime intrinsics) is determined by the library the passes run on,
