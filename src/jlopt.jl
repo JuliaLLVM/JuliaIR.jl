@@ -219,12 +219,22 @@ function parse_jlopt_args(args::Vector{String})
     return opts
 end
 
-# parse the input like `opt` does, which names the module after the input file
-function parse_input(data::Vector{UInt8}, name::String)
+# Parse the input like `opt` does, which names the module after the input file. A
+# `datalayout` is that of a module without one, which the text parser needs to know
+# before it parses the module: it gives a load, store or alloca without an alignment that
+# of the data layout. (Bitcode has the alignments of all of them.)
+function parse_input(data::Vector{UInt8}, name::String;
+                     datalayout::Union{Nothing,String}=nothing)
     bitcode = length(data) >= 4 && (data[1:4] == b"BC\xc0\xde" || data[1:4] == b"\xde\xc0\x17\x0b")
     try
-        return bitcode ? parse(LLVM.Module, data; name) :
-                         parse(LLVM.Module, String(copy(data)); name)
+        if bitcode
+            mod = parse(LLVM.Module, data; name)
+            datalayout === nothing || (mod.datalayout = datalayout)
+            return mod
+        end
+        text = String(copy(data))
+        datalayout === nothing || (text = "target datalayout = \"$datalayout\"\n" * text)
+        return parse(LLVM.Module, text; name)
     catch err
         err isa LLVMException || rethrow()
         # the text parser's errors start with the file name already
@@ -293,19 +303,24 @@ function run_jlopt(opts::JloptOptions, pipeline::String, data, name::String,
     # writing it, and print that code's IR.
     Base.Experimental.@force_compile
     @dispose ctx=Context(; opaque_pointers=true) begin
+        triple = opts.triple === nothing ? nothing : LLVM.normalize(opts.triple)
         mod = parse_input(data, name)
         try
-            opts.triple === nothing || (mod.triple = LLVM.normalize(opts.triple))
+            triple === nothing || (mod.triple = triple)
             # like opt, refuse broken input, and verify the output
             verify(mod)
             cpu, features = resolve_cpu(opts.cpu, opts.features)
             tm = target_machine(mod; cpu=something(cpu, ""),
                                 features=something(features, ""))
-            # like opt (LLVM 18 and later), give a module without a data layout that of
-            # the target machine of its triple
+            # Like opt (LLVM 18 and later), give a module without a data layout that of the
+            # target machine of its triple. opt gives it to the parser, which uses it for
+            # instructions without an alignment, so parse the input again with it.
             if tm !== nothing && LLVM.version() >= v"18" &&
                isempty(string(mod.datalayout))
-                DataLayout(dl -> mod.datalayout = dl, tm)
+                reparsed = parse_input(data, name; datalayout=DataLayout(string, tm))
+                dispose(mod)
+                mod = reparsed
+                triple === nothing || (mod.triple = triple)
             end
             # like opt, also without a target machine (when LLVM lacks the module's
             # target), as long as the triple has an architecture
