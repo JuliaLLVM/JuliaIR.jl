@@ -81,6 +81,9 @@ The differences between versions are fields of `JuliaIR.Dialect`:
 
 ## Differences from the C++ pass
 
+- The address of the safepoint page is loaded with an atomic (`monotonic`) load, as from
+  Julia 1.13 on (JuliaLang/julia#58828): the GC changes it while the thread runs, so the
+  plain load of the C++ of 1.10 to 1.12 is a data race.
 - From Julia 1.11 on, the GC stack argument that replaces a getter call takes the call's
   name. Nothing looks the name up, so the port does this on every version.
 - Julia 1.12's C++ pass skips the entry safepoint exactly when it is needed (when a thread

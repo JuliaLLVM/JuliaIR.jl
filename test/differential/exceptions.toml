@@ -134,6 +134,14 @@ reason = "as above: in the pipelines, InstCombine derives from the C++'s `allocs
 decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
 
 [[LateLowerGCFrame]]
+julia = ["1.12"]
+side = "port"
+lines = '^(  %\d+ = load )atomic (ptr, ptr %\d+) monotonic(, align \d+, .*!invariant\.load !\d+)$'
+replace = '\1\2\3'
+reason = "at GC state transitions, the address of the safepoint page is loaded atomically, as from Julia 1.13 on; the plain load of 1.12 races with the GC; the pipelines inherit this"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#58828)"
+
+[[LateLowerGCFrame]]
 julia = ["1.11", "1.12"]
 side = "both"
 canonicalize = "frame slot addresses"
@@ -201,6 +209,22 @@ decision = "docs/src/late_lower_gc_frame.md: Input contract"
 # are canonicalized once lowered ("frame slot addresses", inherited from LateLowerGCFrame),
 # but the optimizations that follow can treat them differently from the C++'s, which are
 # all in the entry block.
+[["julia<level=2>"]]
+input = "corpus/gc_safe_call*"
+julia = ["1.12"]
+side = "port"
+accept = '^  %\d+ = load atomic ptr, ptr %\d+ monotonic, align \d+, .*!invariant\.load'
+reason = "the atomic loads of the safepoint page's address (as from Julia 1.13 on) are not merged, where 1.12's plain loads are"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#58828)"
+
+[["julia<level=3>"]]
+input = "corpus/gc_safe_call*"
+julia = ["1.12"]
+side = "port"
+accept = '^  %\d+ = load atomic ptr, ptr %\d+ monotonic, align \d+, .*!invariant\.load'
+reason = "the atomic loads of the safepoint page's address (as from Julia 1.13 on) are not merged, where 1.12's plain loads are"
+decision = "docs/src/late_lower_gc_frame.md: Fixes and features of later Julia versions (JuliaLang/julia#58828)"
+
 [["julia<level=1>"]]
 input = "llvmpasses/gcroots.ll"
 julia = ["1.12"]

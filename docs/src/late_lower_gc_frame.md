@@ -207,6 +207,9 @@ tests record the resulting differences for those versions
   LLVM's MachineSinking quadratic; and on Julia 1.12 and later, which reset the slots of
   values that died, adjacent slots that die at the same safepoint are reset together,
   with a `memset` for four or more, at the safepoint's debug location.
+- Julia 1.13 (JuliaLang/julia#58828): at GC state transitions, the address of the
+  safepoint page is loaded with an atomic (`monotonic`) load; the plain load of Julia 1.12
+  races with the GC, which changes it.
 - Julia 1.11: the values that the pass creates are named (`jlcallframe`, `gc_slot_addr`,
   `.tag_addr`, `.tag`); nothing looks these names up.
 - Julia 1.12: the values and blocks of a lowered write barrier are named (`parent_bits`,

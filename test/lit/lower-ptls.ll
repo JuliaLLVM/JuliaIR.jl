@@ -57,11 +57,11 @@
 ; `julia.get_pgcstack_or_new`: adopting the thread, entering and leaving the GC-unsafe
 ; state (1.12 has 1.13's fix of the entry safepoint); the safepoint page is loaded
 ; atomically from 1.13 on, through an address named from 1.14 on
-; RUN: %if julia-1.10 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=112;task-ptls=128;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,LEGACY,V110,PLAINSP -DTASK=-14 -DPTLS=16 -DSTATE=25 %}
-; RUN: %if julia-1.11 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=112;task-ptls=128;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,LEGACY,V111,PLAINSP -DTASK=-14 -DPTLS=16 -DSTATE=25 %}
-; RUN: %if julia-1.12 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW,UNNAMEDSP,PLAINSP,V112 -DTASK=-152 -DPTLS=168 -DSTATE=25 %}
-; RUN: %if julia-1.13 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW,UNNAMEDSP,ATOMICSP -DTASK=-152 -DPTLS=168 -DSTATE=25 %}
-; RUN: %if julia-1.14 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=192;task-ptls=208;tls-safepoint=16;tls-gc-state=128>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW,NAMEDSP,ATOMICSP -DTASK=-192 -DPTLS=208 -DSTATE=128 %}
+; RUN: %if julia-1.10 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=112;task-ptls=128;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,LEGACY,V110 -DTASK=-14 -DPTLS=16 -DSTATE=25 %}
+; RUN: %if julia-1.11 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=112;task-ptls=128;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,LEGACY,V111 -DTASK=-14 -DPTLS=16 -DSTATE=25 %}
+; RUN: %if julia-1.12 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW -DTASK=-152 -DPTLS=168 -DSTATE=25 %}
+; RUN: %if julia-1.13 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW -DTASK=-152 -DPTLS=168 -DSTATE=25 %}
+; RUN: %if julia-1.14 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes;task-gcstack=192;task-ptls=208;tls-safepoint=16;tls-gc-state=128>' -S %t/or-new.ll | FileCheck %t/or-new.ll --check-prefixes=CHECK,NEW -DTASK=-192 -DPTLS=208 -DSTATE=128 %}
 ; in imaging mode (and JIT mode from Julia 1.15 on), the GC stack found through the image's
 ; (the runtime's) variables
 ; RUN: opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes;task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>' -S %t/or-new-imaging.ll | FileCheck %t/or-new-imaging.ll
@@ -435,21 +435,17 @@ declare ptr addrspace(10) @box(ptr)
 ; CHECK-NEXT:    %[[PTLS2:ptls_load[0-9]+]] = load ptr, ptr %[[FIELD2]], align 8, !tbaa ![[GCFRAME]]
 ; CHECK-NEXT:    %[[STATE2:gc_state[0-9]+]] = getelementptr inbounds i8, ptr %[[PTLS2]], i32 [[STATE]]
 ; CHECK-NEXT:    store atomic i8 %[[LAST]], ptr %[[STATE2]] release, align 1
-; UNNAMEDSP-NEXT: %[[ADDR2:[0-9]+]] = getelementptr inbounds i8, ptr %[[PTLS2]], i32 16
-; NAMEDSP-NEXT:  %[[ADDR2:safepoint_addr[0-9]+]] = getelementptr inbounds i8, ptr %[[PTLS2]], i32 16
-; V112-NEXT:     %[[PAGE2:safepoint[0-9]+]] = load ptr, ptr %[[ADDR2]], align 8, !tbaa ![[GCFRAME]]
-; ATOMICSP-NEXT: %[[PAGE2:safepoint[0-9]+]] = load atomic ptr, ptr %[[ADDR2]] monotonic, align 8, !tbaa ![[GCFRAME]]
+; NEW-NEXT:      %[[ADDR2:safepoint_addr[0-9]+]] = getelementptr inbounds i8, ptr %[[PTLS2]], i32 16
+; NEW-NEXT:      %[[PAGE2:safepoint[0-9]+]] = load atomic ptr, ptr %[[ADDR2]] monotonic, align 8, !tbaa ![[GCFRAME]]
 ; NEW-NEXT:      fence syncscope("singlethread") seq_cst
 ; NEW-NEXT:      load volatile i64, ptr %[[PAGE2]], align 8
 ; NEW-NEXT:      fence syncscope("singlethread") seq_cst
 ; CHECK-NEXT:    ret i64 %y
 ; CHECK-EMPTY:
 ; CHECK-NEXT:  safepoint:
-; LEGACY-NEXT:   %[[ADDR:[0-9]+]] = getelementptr inbounds ptr, ptr %ptls_load, i64 2
-; UNNAMEDSP-NEXT: %[[ADDR:[0-9]+]] = getelementptr inbounds i8, ptr %ptls_load, i32 16
-; NAMEDSP-NEXT:  %[[ADDR:safepoint_addr]] = getelementptr inbounds i8, ptr %ptls_load, i32 16
-; PLAINSP-NEXT:  %[[PAGE:safepoint[0-9]+]] = load ptr, ptr %[[ADDR]], align 8, !tbaa ![[CONST:[0-9]+]], !invariant.load
-; ATOMICSP-NEXT: %[[PAGE:safepoint[0-9]+]] = load atomic ptr, ptr %[[ADDR]] monotonic, align 8, !tbaa ![[CONST:[0-9]+]], !invariant.load
+; LEGACY-NEXT:   %safepoint_addr = getelementptr inbounds ptr, ptr %ptls_load, i64 2
+; NEW-NEXT:      %safepoint_addr = getelementptr inbounds i8, ptr %ptls_load, i32 16
+; CHECK-NEXT:    %[[PAGE:safepoint[0-9]+]] = load atomic ptr, ptr %safepoint_addr monotonic, align 8, !tbaa ![[CONST:[0-9]+]], !invariant.load
 ; CHECK-NEXT:    fence syncscope("singlethread") seq_cst
 ; CHECK-NEXT:    load volatile i64, ptr %[[PAGE]], align 8
 ; CHECK-NEXT:    fence syncscope("singlethread") seq_cst

@@ -167,10 +167,10 @@ top:
 ; V112: %gc_state = getelementptr inbounds i8, ptr %ptls_load, i32 25
 ; V112-NEXT: [[OLD:%[0-9]+]] = load atomic i8, ptr %gc_state monotonic, align 1
 ; V112-NEXT: store atomic i8 2, ptr %gc_state release, align 1
-; V112-NEXT: [[SPADDR:%[0-9]+]] = getelementptr inbounds i8, ptr %ptls_load, i32 16
-; V112-NEXT: %safepoint = load ptr, ptr [[SPADDR]], align 8
+; V112-NEXT: %safepoint_addr = getelementptr inbounds i8, ptr %ptls_load, i32 16
+; V112-NEXT: %safepoint = load atomic ptr, ptr %safepoint_addr monotonic, align 8
 ; V113: %gc_state = getelementptr inbounds i8, ptr %ptls, i32 25
-; V113: %safepoint = load atomic ptr, ptr {{%[0-9]+}} monotonic, align 8
+; V113: %safepoint = load atomic ptr, ptr %safepoint_addr monotonic, align 8
 ; V114: %gc_state = getelementptr inbounds i8, ptr %ptls, i32 128
 ; V114-NEXT: [[OLD:%[0-9]+]] = load atomic i8, ptr %gc_state monotonic, align 8
 ; V114: %safepoint_addr = getelementptr inbounds i8, ptr %ptls, i32 16
@@ -243,7 +243,7 @@ declare void @ext(ptr)
 ; CHECK-NOT: @julia.get_pgcstack()
 ; CHECK: call void @ext(ptr null)
 ; CHECK-NOT: @julia.get_pgcstack()
-; CHECK: %current_task2 = getelementptr inbounds i8, ptr [[PGCSTACK]], i32 -152
+; CHECK: %current_task{{[0-9]+}} = getelementptr inbounds i8, ptr [[PGCSTACK]], i32 -152
 ; CHECK-NOT: @julia.get_pgcstack()
 ; CHECK: call void @ext(ptr null)
 ; CHECK-NOT: @julia.get_pgcstack()

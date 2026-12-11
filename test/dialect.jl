@@ -108,7 +108,6 @@ end
     @test !d14.gc_frame_slot_bytes && dm.gc_frame_slot_bytes
     @test map(d -> d.gc_transition_lowering, (d11, d12, d13, dm)) ==
           (:none, :pgcstack, :bundle, :bundle)
-    @test map(d -> d.gc_safepoint_load, (d12, d13, dm)) == (:plain, :monotonic, :monotonic_named)
     @test map(d -> d.gc_state_condition, (d10, d11, d12, d13, dm)) == (:and, :or, :ne, :ne, :ne)
 
     # LowerPTLS

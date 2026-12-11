@@ -246,10 +246,6 @@ struct Dialect
     task of the GC stack; 1.12), or `:bundle` (through the bundle's thread-local state;
     1.13 and later)."
     gc_transition_lowering::Symbol
-    "How the safepoint page is loaded at GC state transitions: `:plain` (Julia 1.12),
-    `:monotonic` (an atomic load; 1.13), `:monotonic_named` (with a named address;
-    1.14 and later)."
-    gc_safepoint_load::Symbol
     "Whether every function processed gets a declaration of `ijl_gc_small_alloc`
     (Julia 1.12 and later)."
     gc_declare_small_alloc::Bool
@@ -445,8 +441,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_barrier_lowering,
         gc_final_barrier = since(v"1.15", v"1.14.0-beta2") ? :levels : :image,
         gc_transition_lowering,
-        gc_safepoint_load = minor >= v"1.14" ? :monotonic_named :
-                            minor == v"1.13" ? :monotonic : :plain,
         gc_declare_small_alloc = minor >= v"1.12",
         gc_fresh_barrier_elision = minor >= v"1.14",
         gc_state_condition,

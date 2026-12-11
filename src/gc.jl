@@ -645,18 +645,17 @@ function signal_page_from_ptls!(g::GCCodegen, @nospecialize(ptls::Value),
                                 tbaa::Union{Nothing,MDNode})
     T_ptr = LLVM.PointerType(AS_GENERIC)
     offset = g.layout.tls_safepoint
-    style = g.dialect.gc_safepoint_load
     psafepoint = if g.dialect.gc_ptls_gep === :pointer
         inbounds_gep!(g.builder, T_ptr, ptls,
-                      [ConstantInt(g.T_size, offset ÷ pointer_size(g))])
+                      [ConstantInt(g.T_size, offset ÷ pointer_size(g))], "safepoint_addr")
     else
         inbounds_gep!(g.builder, LLVM.Int8Type(), ptls,
-                      [ConstantInt(LLVM.Int32Type(), offset)],
-                      style === :monotonic_named ? "safepoint_addr" : "")
+                      [ConstantInt(LLVM.Int32Type(), offset)], "safepoint_addr")
     end
+    # the GC changes the page concurrently: an atomic load, as from Julia 1.13 on
+    # (JuliaLang/julia#58828)
     load = load!(g.builder, T_ptr, psafepoint, "safepoint"; align=pointer_align(g),
-                 ordering=style === :plain ? LLVM.AtomicOrdering.NotAtomic :
-                                             LLVM.AtomicOrdering.Monotonic)
+                 ordering=LLVM.AtomicOrdering.Monotonic)
     tbaa === nothing || tbaa_decorate!(tbaa_tags(g), tbaa, load)
     return load
 end
