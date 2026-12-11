@@ -108,7 +108,7 @@ deserves_argbox(@nospecialize(T)) = !deserves_stack(T)
 Whether functions that Julia compiles return values of type `T` boxed:
 `!deserves_stack(T)`. Julia only asks this for return types that are neither `Union{}`,
 singletons nor unions: a union of types of which some are unboxed is returned as a
-selector byte, with the data in a buffer that the caller provides.
+selector byte, with the data (if any) in a buffer that the caller provides.
 """
 deserves_retbox(@nospecialize(T)) = deserves_argbox(T)
 
