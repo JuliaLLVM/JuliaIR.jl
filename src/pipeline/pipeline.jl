@@ -181,6 +181,18 @@ function julia_pass!(pm, p::JuliaPipeline, name::String; options...)
     return pm
 end
 
+# Julia 1.11 and later, built with assertions (`FORCE_ASSERTIONS`, which defines
+# `JL_VERIFY_PASSES`), verify the IR at the start of the pipeline (`addVerificationPasses`).
+# Julia 1.10 only does so in debug builds, which this package doesn't support.
+function verification!(mpm, p::JuliaPipeline)
+    p.minor >= v"1.11" && ccall(:jl_is_assertsbuild, Int8, ()) != 0 || return mpm
+    p.options.llvm_only || add!(mpm, FunctionPassManager()) do fpm
+        julia_pass!(fpm, p, "jl-gc-invariant-verifier"; strong=true)
+    end
+    add!(mpm, "verify")
+    return mpm
+end
+
 
 ## spelling of LLVM's passes
 #

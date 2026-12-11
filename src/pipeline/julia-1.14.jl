@@ -4,6 +4,7 @@ aggressive_simplifycfg(::Recipe{14}) = aggressive_simplifycfg(Recipe{13}())
 
 function early_simplification!(mpm, p::JuliaPipeline, ::Recipe{14})
     add!(mpm, "BeforeEarlySimplification")
+    verification!(mpm, p)
     if p.options.enable_early_simplifications
         add!(mpm, ForceFunctionAttrsPass())
         add!(mpm, Annotation2MetadataPass())

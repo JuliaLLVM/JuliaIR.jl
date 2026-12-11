@@ -54,6 +54,14 @@ Julia's C++ pass, with `ports=false`, can't be given a target machine); the pipe
 text does the latter, except that in `jlopt`, `-mcpu` and `-mattr` also set the target of
 CPUFeatures (see [CPUFeatures](cpu_features.md)).
 
+## Assert builds
+
+Julia 1.11 and later, when built with assertions (such as the `+assert` nightlies that
+juliaup installs), start the pipeline by verifying the IR: the strong GCInvariantVerifier
+(unless `llvm_only`) and LLVM's verifier, after the `BeforeEarlySimplification` marker.
+The pipeline built by a Julia with assertions does the same. Julia 1.10 only does so in
+debug builds.
+
 ## Recipes
 
 Each Julia version has its own recipe (`src/pipeline/julia-1.*.jl`), written stage by
