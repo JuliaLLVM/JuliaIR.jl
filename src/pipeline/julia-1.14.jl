@@ -1,4 +1,13 @@
-# Julia 1.14's pipeline (`src/pipeline.cpp` at v1.14.0-beta1).
+# Julia 1.14's pipeline (`src/pipeline.cpp` at v1.14.0-beta1), and the backport of
+# InstSimplify instead of InstCombine after the loop passes at level 0 (#65388).
+
+# The first build of Julia's release-1.14 branch with the backport of #65388 (c8c00b9a26),
+# which came after 1.14.0-beta2 and before the next prerelease. A build of a release branch
+# is versioned `1.14.0-beta2.N`, with N the number of commits since the one that set
+# `VERSION` (the tagged one; see `base/version_git.sh`), counting the build's own: that of
+# c8c00b9a26 is `git rev-list --count v1.14.0-beta2..c8c00b9a26`, 81. Later prereleases
+# (`1.14.0-beta3`, `1.14.0-rc1`) and releases sort after it, and have it too.
+const INSTSIMPLIFY_AT_LEVEL_0 = v"1.14.0-beta2.81"
 
 aggressive_simplifycfg(::Recipe{14}) = aggressive_simplifycfg(Recipe{13}())
 
@@ -85,8 +94,15 @@ function loop_optimization!(fpm, p::JuliaPipeline, ::Recipe{14})
         p.level >= 2 && add!(fpm, LoopPassManager()) do lpm
             add!(lpm, LoopFullUnrollPass())
         end
-        add!(fpm, basic_simplifycfg())
-        add!(fpm, InstCombinePass())
+        if p.level >= 1 || !has_change(p.julia, p.minor, v"1.15", INSTSIMPLIFY_AT_LEVEL_0)
+            add!(fpm, basic_simplifycfg())
+            add!(fpm, InstCombinePass())
+        else
+            # InstCombine's use of dominating conditions is quadratic in the number of
+            # branches on the same value, e.g. bounds checks around the same indices
+            add!(fpm, InstSimplifyPass())
+            add!(fpm, basic_simplifycfg())
+        end
         # not one of Julia's passes, but a pass of its pipeline
         p.level >= 2 && add!(fpm, IRCE_WITH_CLEANUP.name)
         add!(fpm, LoopPassManager()) do lpm
