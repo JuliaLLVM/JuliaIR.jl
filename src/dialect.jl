@@ -223,9 +223,8 @@ struct Dialect
     allocation attributes (Julia 1.11 and later)."
     gc_alloc_bytes_tag::Bool
     "Whether the runtime's small and big allocators set the type tag of the objects they
-    allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` and the
-    allocators have no `allocsize` attribute, as the size they take includes the header
-    that precedes the pointer they return (Julia 1.15 and later; JuliaLang/julia#65204)."
+    allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` (Julia
+    1.15 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
     "Whether `julia.gc_alloc_bytes` and the runtime's typed allocator have an `allocsize`
     attribute (Julia 1.14 and older; from 1.15 on they have none, as the type tag precedes

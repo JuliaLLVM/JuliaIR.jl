@@ -110,6 +110,30 @@ reason = "the GC state byte is accessed with an alignment it has (the C++ of 1.1
 decision = "docs/src/late_lower_gc_frame.md: Differences with Julia's C++ pass"
 
 [[LateLowerGCFrame]]
+julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
+side = "both"
+lines = '^(.*@ijl_gc_(?:pool|small|big)_alloc\w*\(.*\)) #\{ allocsize\(\d\) \}(.*)$'
+replace = '\1\2'
+reason = "the pool and big-object allocators have no `allocsize`, as from Julia 1.14.0-beta2 on: the size they take includes the header before the pointer they return (the C++ of 1.14.0-beta1 and older claims it; here the attribute is all the declaration has; both sides, as a declaration of the input is reused). LateLowerGCFrame declares `ijl_gc_small_alloc` from Julia 1.12 on, FinalLowerGC declares and calls the allocators; the pipelines inherit this"
+decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
+
+[[LateLowerGCFrame]]
+julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
+side = "both"
+lines = '^(.*@ijl_gc_(?:pool|small|big)_alloc\w*\(.*\) #\{.*) allocsize\(\d\)(.*)$'
+replace = '\1\2'
+reason = "as above, where the declaration has other attributes"
+decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
+
+[[LateLowerGCFrame]]
+julia = ["1.10", "1.11", "1.12", "1.13", "1.14"]
+side = "both"
+lines = '^(  %\d+ = call noalias nonnull (?:align \d+ )?)dereferenceable\(\d+\) (ptr(?: addrspace\(10\))? @ijl_gc_(?:pool|small|big)_alloc\w*\(.*)$'
+replace = '\1\2'
+reason = "as above: in the pipelines, InstCombine derives from the C++'s `allocsize` that a pool allocation is dereferenceable for the size of the pool's objects, which includes the header"
+decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#65204)"
+
+[[LateLowerGCFrame]]
 side = "both"
 canonicalize = "frame slots"
 reason = "the frame slots of allocas and sret roots are in the order of the function; the C++ orders them by address (a pointer-keyed map), so its order changes between runs"
@@ -123,17 +147,10 @@ reason = "overaligned_gc_padding has two four-pointer buffers with identical ali
 decision = "https://github.com/JuliaLLVM/JuliaIR.jl/issues/48"
 
 [[LateGCCleanup]]
-julia = ["1.12", "1.13", "1.14"]
+julia = ["1.12", "1.13", "1.14", "1.15"]
 side = "cpp"
-lines = '^declare noalias nonnull ptr addrspace\(10\) @ijl_gc_small_alloc\(ptr, i32, i32, i64\) #\{ nounwind willreturn allockind\("alloc"\) allocsize\(2\) memory\(argmem: read, inaccessiblemem: readwrite\) \}$'
-reason = "no declaration of ijl_gc_small_alloc (the C++ of 1.12 and later declares it in every module)"
-decision = "docs/src/late_lower_gc_frame.md: Input contract"
-
-[[LateGCCleanup]]
-julia = ["1.15"]
-side = "cpp"
-lines = '^declare noalias nonnull ptr addrspace\(10\) @ijl_gc_small_alloc\(ptr, i32, i32, i64\) #\{ nounwind willreturn allockind\("alloc"\) memory\(argmem: read, inaccessiblemem: readwrite\) \}$'
-reason = "no declaration of ijl_gc_small_alloc (the C++ of 1.12 and later declares it in every module; without allocsize from 1.15 on)"
+lines = '^declare noalias nonnull ptr addrspace\(10\) @ijl_gc_small_alloc\(ptr, i32, i32, i64\) #\{ nounwind willreturn allockind\("alloc"\) (allocsize\(2\) )?memory\(argmem: read, inaccessiblemem: readwrite\) \}$'
+reason = "no declaration of ijl_gc_small_alloc (the C++ of 1.12 and later declares it in every module; without allocsize from 1.14.0-beta2 on)"
 decision = "docs/src/late_lower_gc_frame.md: Input contract"
 
 [[LateGCCleanup]]

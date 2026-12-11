@@ -58,7 +58,6 @@ versions are fields of `JuliaIR.Dialect`:
 | names (`frame.nroots`, `frame.prev`, `task.gcstack`) | no | yes | yes | yes | yes | yes |
 | pool allocator | `ijl_gc_pool_alloc(ptls, offset, osize)` | `ijl_gc_pool_alloc_instrumented(ptls, offset, osize, tag)` | `ijl_gc_small_alloc(ptls, offset, osize, tag)` | same | same | same |
 | big-object allocator | `ijl_gc_big_alloc(ptls, size)` | `ijl_gc_big_alloc_instrumented(ptls, size, tag)` | `ijl_gc_big_alloc(ptls, size, tag)` | same | same | same |
-| `allocsize` on the pool and big-object allocators | yes | yes | yes | yes | yes | no: their size includes the header before the pointer they return (JuliaLang/julia#65204) |
 | typed allocator | `ijl_gc_alloc_typed(ptls, size, null)` | `ijl_gc_alloc_typed(ptls, size, tag)` | same | same | same | same |
 | `allocsize` on the typed allocator | yes | yes | yes | yes | yes | no: the type tag precedes the pointer it returns, and lowered code reads it through that pointer (JuliaLang/julia#65504) |
 | frame slot addresses | `getelementptr inbounds` over pointers | same | same | same | same | for a constant slot, `getelementptr inbounds nuw` over bytes, the form InstCombine canonicalizes to (JuliaLang/julia#65275); Julia's pass only accepts constant slots, the port keeps the GEP over pointers for others |
@@ -96,6 +95,10 @@ Fixes of later Julia versions, applied to the IR of every version:
   object's size, and not at all for an empty object (JuliaLang/julia#51218). Julia 1.10
   claims the size of the pool's objects, or the size of a big object's allocation, from
   the start of the object, which is a pointer's size more than the object has.
+- Julia 1.14.0-beta2: the pool and big-object allocators have no `allocsize` attribute
+  (JuliaLang/julia#65204). The size they take includes the header that precedes the
+  pointer they return, so the attribute of older versions claims a pointer's size more
+  than the object has, and puts the type tag stored before the object outside of it.
 - Julia 1.13: the frame is aligned to what LateLowerGCFrame records on
   `julia.new_gc_frame` (an alloca with an alignment larger than 16 bytes that it moved into
   the frame). This package's LateLowerGCFrame records it on the IR of every version.
