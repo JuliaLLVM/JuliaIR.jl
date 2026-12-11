@@ -1,142 +1,7 @@
-# Lowering of Julia types to LLVM types. Julia's code generator (`jl_type_to_llvm`) lowers
-# them with Julia's LLVM, into a context of that library; for a context of another library,
-# the result is rebuilt there. The calling-convention queries port those of Julia's
-# src/codegen.cpp (`deserves_stack` and friends). See docs/src/type_lowering.md.
-
-
-## lowering
-
-# Julia's code generator lowers a type into a context of Julia's LLVM
-function julia_type_to_llvm(@nospecialize(T::Type), ctx::Union{Context,API.LLVMContextRef})
-    boxed = Ref{Bool}()
-    ref = ccall(:jl_type_to_llvm, API.LLVMTypeRef, (Any, API.LLVMContextRef, Ptr{Bool}),
-                T, ctx, boxed)
-    return ref, boxed[]
-end
-
-# call `f` with a temporary context of Julia's LLVM: not an LLVM.jl `Context`, which would
-# be kept alive when disposed of while an exception is being handled, and neither activated
-# nor changing the current library
-function with_julia_context(f; opaque_pointers::Bool=true)
-    lib = LLVM.julia_library
-    LLVM.check_loaded(lib)
-    ref = API.LLVMContextCreate(lib)
-    try
-        LLVM.atleast(17, lib) || API.LLVMContextSetOpaquePointers(lib, ref, opaque_pointers)
-        return f(ref)
-    finally
-        API.LLVMContextDispose(lib, ref)
-    end
-end
-
-check_boxed(@nospecialize(T), boxed::Bool, allow_boxed::Bool) =
-    !allow_boxed && boxed && error("Conversion of boxed type $T is not allowed")
-
-# rebuild a type of another library in the active context. this only covers the types that
-# Julia's code generator lowers Julia types to, which are literal types.
-function import_type(lib::LLVM.Library, ref::API.LLVMTypeRef)
-    kind = API.LLVMGetTypeKind(lib, ref)
-    if kind == API.LLVMVoidTypeKind
-        LLVM.VoidType()
-    elseif kind == API.LLVMIntegerTypeKind
-        LLVM.IntType(API.LLVMGetIntTypeWidth(lib, ref))
-    elseif kind == API.LLVMHalfTypeKind
-        LLVM.HalfType()
-    elseif kind == API.LLVMBFloatTypeKind
-        LLVM.BFloatType()
-    elseif kind == API.LLVMFloatTypeKind
-        LLVM.FloatType()
-    elseif kind == API.LLVMDoubleTypeKind
-        LLVM.DoubleType()
-    elseif kind == API.LLVMPointerTypeKind
-        addrspace = API.LLVMGetPointerAddressSpace(lib, ref)
-        if !supports_typed_pointers()
-            LLVM.PointerType(addrspace)
-        elseif !Bool(API.LLVMPointerTypeIsOpaque(lib, ref))
-            LLVM.PointerType(import_type(lib, API.LLVMGetElementType(lib, ref)), addrspace)
-        else
-            error("Cannot lower a Julia type with pointers in a context with typed pointers: Julia's LLVM $(lib.version) only lowers to opaque pointers")
-        end
-    elseif kind == API.LLVMArrayTypeKind
-        n = LLVM.atleast(17, lib) ? API.LLVMGetArrayLength2(lib, ref) :
-                                    API.LLVMGetArrayLength(lib, ref)
-        LLVM.ArrayType(import_type(lib, API.LLVMGetElementType(lib, ref)), n)
-    elseif kind == API.LLVMVectorTypeKind
-        LLVM.VectorType(import_type(lib, API.LLVMGetElementType(lib, ref)),
-                        API.LLVMGetVectorSize(lib, ref))
-    elseif kind == API.LLVMStructTypeKind && Bool(API.LLVMIsLiteralStruct(lib, ref))
-        elems = LLVMType[import_type(lib, API.LLVMStructGetTypeAtIndex(lib, ref, i))
-                         for i in 0:Int(API.LLVMCountStructElementTypes(lib, ref))-1]
-        LLVM.StructType(elems; packed=Bool(API.LLVMIsPackedStruct(lib, ref)))
-    else
-        str = LLVM.unsafe_message(lib, API.LLVMPrintTypeToString(lib, ref))
-        error("Cannot rebuild LLVM type $str of LLVM library :$(lib.name) in another context")
-    end
-end
-
-"""
-    JuliaIR.llvm_type(T; allow_boxed=false)::LLVMType
-
-The LLVM type that Julia's code generator uses for values of the Julia type `T`, in the
-active context, which can belong to any LLVM library. Values of types that Julia boxes are
-pointers to objects (`ptr addrspace(10)`), which is an error unless `allow_boxed` is set.
-
-Julia's code generator lowers the type with Julia's LLVM; for a context of another
-library, the result is rebuilt there. In a context with typed pointers, types that
-contain pointers require Julia's LLVM to support typed pointers as well (LLVM 16 or older,
-Julia 1.11 and older).
-
-See also [`JuliaIR.isboxed`](@ref) and [`JuliaIR.isghosttype`](@ref).
-"""
-function llvm_type(@nospecialize(T::Type); allow_boxed::Bool=false)
-    ctx = context()
-    if ctx.library === LLVM.julia_library
-        ref, boxed = julia_type_to_llvm(T, ctx)
-        check_boxed(T, boxed, allow_boxed)
-        return LLVMType(ref)
-    end
-    # typed pointers are only used if Julia's LLVM supports them too
-    with_julia_context(; opaque_pointers=!supports_typed_pointers(ctx)) do jlctx
-        ref, boxed = julia_type_to_llvm(T, jlctx)
-        check_boxed(T, boxed, allow_boxed)
-        return import_type(LLVM.julia_library, ref)
-    end
-end
-
-@deprecate julia_type(T; allow_boxed::Bool=false) llvm_type(T; allow_boxed) false
-
-# lower `T` with Julia's code generator, without rebuilding the result, to query it
-function query_lowering(f, @nospecialize(T::Type))
-    ctx = context(; throw_error=false)
-    ctx !== nothing && ctx.library === LLVM.julia_library &&
-        return f(julia_type_to_llvm(T, ctx)...)
-    return with_julia_context(jlctx -> f(julia_type_to_llvm(T, jlctx)...))
-end
-
-"""
-    JuliaIR.isboxed(T)::Bool
-
-Whether Julia's code generator represents values of type `T` as pointers to boxed objects
-(see [`JuliaIR.llvm_type`](@ref)). This is not the calling convention: whether a function
-receives an argument of type `T` as a box is [`JuliaIR.deserves_argbox`](@ref) (a struct
-with an undefined reference field is lowered unboxed but passed boxed, for example). It
-doesn't need an active context.
-"""
-isboxed(@nospecialize(T::Type)) = query_lowering((ref, boxed) -> boxed, T)
-
-"""
-    JuliaIR.isghosttype(T::Type)::Bool
-    JuliaIR.isghosttype(T::LLVMType)::Bool
-
-Whether values of the Julia type `T` have no representation in the code Julia generates,
-because they contain no data (`Nothing`, empty structs, `Union{}`): Julia's code generator
-lowers `T` to `void` (see [`JuliaIR.llvm_type`](@ref)). For an LLVM type, whether it is
-`void` or an empty type. The Julia method doesn't need an active context.
-"""
-isghosttype(@nospecialize(T::Type)) =
-    query_lowering((ref, boxed) -> API.LLVMGetTypeKind(LLVM.julia_library, ref) ==
-                                   API.LLVMVoidTypeKind, T)
-isghosttype(@nospecialize(T::LLVMType)) = T isa LLVM.VoidType || isemptytype(T)
+# The layout and calling convention of the LLVM types that Julia's code generator lowers
+# Julia types to, which `LLVM.Interop` provides (`convert(LLVMType, T)`, `isboxed`,
+# `isghosttype`). The calling-convention queries port those of Julia's src/codegen.cpp
+# (`deserves_stack` and friends). See docs/src/type_lowering.md.
 
 
 ## facts about the running Julia
@@ -229,7 +94,9 @@ end
     JuliaIR.deserves_argbox(T)::Bool
 
 Whether functions that Julia compiles receive arguments of type `T` boxed (as
-`ptr addrspace(10)`): `!deserves_stack(T)`.
+`ptr addrspace(10)`): `!deserves_stack(T)`. This differs from whether Julia's code
+generator lowers `T` to a box (`LLVM.Interop.isboxed`): a struct with a reference field
+that can be left undefined is lowered unboxed, but passed boxed.
 """
 deserves_argbox(@nospecialize(T)) = !deserves_stack(T)
 
@@ -284,11 +151,11 @@ Base.show(io::IO, d::LayoutDivergence) =
     JuliaIR.check_layout(T, dl::LLVM.DataLayout)::Vector{JuliaIR.LayoutDivergence}
 
 Compare the layout the running Julia uses for values of type `T` with the layout that the
-data layout `dl` gives the LLVM type [`JuliaIR.llvm_type`](@ref) lowers `T` to, and return
-the differences: the size, allocation size and alignment of `T`, and the offset of every
-field that occupies memory, with the size and alignment of the field's value (recursively
-for inline fields). An empty result means that code generated for `dl` addresses values
-of type `T` like Julia does.
+data layout `dl` gives the LLVM type `T` is lowered to (`convert(LLVMType, T)` of
+`LLVM.Interop`, in the active context), and return the differences: the size, allocation
+size and alignment of `T`, and the offset of every field that occupies memory, with the
+size and alignment of the field's value (recursively for inline fields). An empty result
+means that code generated for `dl` addresses values of type `T` like Julia does.
 
 Julia's code generator maps field byte offsets onto LLVM type elements. A divergence
 can therefore make field accesses or array strides incorrect unless the consumer adapts
@@ -298,10 +165,10 @@ differences for GPU targets.
 """
 function check_layout(@nospecialize(T::Type), dl::DataLayout)
     out = LayoutDivergence[]
-    if isboxed(T)
+    if Interop.isboxed(T)
         check_pointer!(out, string(T), dl)
     else
-        check_value!(out, string(T), T, llvm_type(T), dl)
+        check_value!(out, string(T), T, convert(LLVMType, T), dl)
     end
     return out
 end
@@ -315,7 +182,7 @@ check_pointer!(out, path, dl) =
 # a value of type `T` stored inline as `lty`, at the top or in a field: its size and
 # alignment, and the layout of its fields
 function check_value!(out, path, @nospecialize(T), @nospecialize(lty::LLVMType), dl)
-    isghosttype(lty) && return
+    Interop.isghosttype(lty) && return
     jsize = datatype_size(T)
     jalign = Base.datatype_alignment(T)
     # Julia's size can include padding that LLVM doesn't store (`<3 x float>`) or

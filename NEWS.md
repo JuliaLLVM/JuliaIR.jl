@@ -1,5 +1,14 @@
 # JuliaIR.jl release notes
 
+## v0.3.0
+
+- Breaking: `JuliaIR.llvm_type`, `JuliaIR.isboxed`, `JuliaIR.isghosttype` and the
+  deprecated `JuliaIR.julia_type` are removed in favor of LLVM.jl's `LLVM.Interop`, which
+  lowers Julia types in a context of any LLVM library from LLVM.jl 10.8 on: use
+  `convert(LLVMType, T; allow_boxed)`, `LLVM.Interop.isboxed` and
+  `LLVM.Interop.isghosttype`. `JuliaIR.check_layout` and the calling-convention queries
+  (`deserves_argbox` and friends) remain.
+
 ## v0.1.4
 
 - Require LLVM.jl 10.7, and use its newer APIs (dominator-tree nodes, non-folding

@@ -84,9 +84,6 @@ JuliaIR.RuntimeError
 ## Type lowering
 
 ```@docs
-JuliaIR.llvm_type
-JuliaIR.isboxed
-JuliaIR.isghosttype
 JuliaIR.deserves_stack
 JuliaIR.deserves_argbox
 JuliaIR.deserves_retbox

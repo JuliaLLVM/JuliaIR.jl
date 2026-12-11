@@ -79,14 +79,6 @@ end
 
 using .LoweringCorpus: TYPES
 
-# Julia's C++ lowering in the current context, which must be one of Julia's LLVM
-function cpp_lowering(@nospecialize(T))
-    boxed = Ref{Bool}(false)
-    ref = ccall(:jl_type_to_llvm, LLVM.API.LLVMTypeRef,
-                (Any, LLVM.API.LLVMContextRef, Ptr{Bool}), T, context(), boxed)
-    return LLVMType(ref), boxed[]
-end
-
 # the data layout of the running Julia's own modules
 host_datalayout() =
     match(r"target datalayout = \"([^\"]*)\"",
@@ -100,94 +92,17 @@ end
 
 @testset "type lowering" begin
 
-# Julia's lowering creates types in a context of Julia's LLVM
-@testset "against Julia's C++" begin
-    Context(; library=:julia, opaque_pointers=true) do ctx
-        for T in TYPES
-            ref, boxed = cpp_lowering(T)
-            @test JuliaIR.llvm_type(T; allow_boxed=true) == ref
-            @test JuliaIR.isboxed(T) == boxed
-            @test JuliaIR.isghosttype(T) == (ref isa LLVM.VoidType)
-            # the rebuilding of a lowering in another context
-            @test JuliaIR.with_julia_context() do jlctx
-                JuliaIR.import_type(LLVM.julia_library,
-                                    first(JuliaIR.julia_type_to_llvm(T, jlctx)))
-            end == ref
-        end
-    end
-    # without an active context
-    @test JuliaIR.isboxed(Any) && !JuliaIR.isboxed(Int)
-    @test JuliaIR.isghosttype(Nothing) && !JuliaIR.isghosttype(Int)
-end
-
-@testset "rules" begin
-    C = LoweringCorpus
-    d = JuliaIR.DIALECT
-    @dispose ctx=Context(; opaque_pointers=true) begin
-        lower(T) = string(JuliaIR.llvm_type(T; allow_boxed=true))
-        iword = "i$(8sizeof(Int))"
-        @test lower(Int) == iword
-        @test lower(Bool) == "i8"
-        @test lower(C.Pad) == "{ i8, i64, i16 }"
-        @test lower(C.WithRef) == "{ $iword, ptr addrspace(10) }"
-        @test lower(C.Mut) == "ptr addrspace(10)"
-        @test lower(C.Ghost) == "void"
-        @test lower(C.WithGhost) == "{ $iword, float }"
-        @test lower(NTuple{3,VecElement{Float32}}) == "<3 x float>"
-        @test lower(NTuple{2,VecElement{C.P24}}) == "[2 x i24]"
-        @test lower(C.Hetero) == "[2 x i32]"
-        @test lower(VecElement{Float64}) == "double"
-        @test lower(C.UGhosts) == "{ i8 }"
-        @test lower(C.WithLP) == "{ i8, ptr addrspace(5) }"
-
-        # Julia's own types change between versions
-        @test lower(Ptr{Int}) == (d.cpointer_type === :pointer ? "ptr" :
-                                  iword)
-        @test lower(Type{Union{}}) ==
-              (d.bottom_aliases === :bottom ? "ptr addrspace(10)" : "void")
-        @test lower(Union) == (d.boxes_kinds ? "ptr addrspace(10)" : "[2 x ptr addrspace(10)]")
-        if isdefined(Core, :GenericMemoryRef)
-            @test lower(MemoryRef{Int}) == "{ ptr, ptr addrspace(10) }"
-            @test lower(MemoryRef{Union{Int,Nothing}}) ==
-                  "{ $iword, ptr addrspace(10) }"
-        end
-        if isdefined(Core, :bitsizeof)
-            @test lower(C.P7) == "i7"
-        end
-
-        # an inline union: data as integers of its alignment (at most `MAX_ALIGN`), then
-        # the selector byte
-        al = min(16, JuliaIR.max_align())
-        @test lower(C.WithUnion2) == "{ $(join(fill("i$(8al)", 16 ÷ al), ", ")), i8 }"
-        # an alignment marker where the union is aligned more than `MAX_ALIGN`
-        @test startswith(lower(C.UHi), "{ i8, [0 x <32 x i8>], ")
-
-        # boxing
-        @test_throws "boxed type" JuliaIR.llvm_type(C.Mut)
-        @test JuliaIR.isboxed(Any) && !JuliaIR.isboxed(Int) && !JuliaIR.isboxed(C.Uninit)
-    end
-end
-
-@testset "errors" begin
-    @dispose ctx=Context(; opaque_pointers=true) begin
-        @test_throws "invalid pointer address space" JuliaIR.llvm_type(Core.LLVMPtr{Int8,:x})
-        @test_throws "boxed type" JuliaIR.llvm_type(Any)
-    end
-    @test_throws "No LLVM context is active" JuliaIR.llvm_type(Int)
-
-    # in a context with typed pointers, pointers can only be rebuilt from typed ones
+# `check_layout` in a context with typed pointers, where the lowering of a type with
+# pointers can only be rebuilt if Julia's LLVM uses typed pointers too
+@testset "typed pointers" begin
     if LLVM.version() < v"17"
         @dispose ctx=Context(; opaque_pointers=false) begin
-            @test string(JuliaIR.llvm_type(Int32)) == "i32"
             # a box doesn't need to be rebuilt to check its layout
             dl = LLVM.DataLayout(host_datalayout())
             @test isempty(JuliaIR.check_layout(Any, dl))
             if Base.libllvm_version < v"17"
-                @test string(JuliaIR.llvm_type(Core.LLVMPtr{Int8,3})) == "i8 addrspace(3)*"
-                @test string(JuliaIR.llvm_type(Any; allow_boxed=true)) == "{} addrspace(10)*"
                 @test isempty(JuliaIR.check_layout(LoweringCorpus.WithRef, dl))
             else
-                @test_throws "typed pointers" JuliaIR.llvm_type(Core.LLVMPtr{Int8,3})
                 @test_throws "typed pointers" JuliaIR.check_layout(LoweringCorpus.WithRef, dl)
             end
         end
@@ -214,7 +129,7 @@ end
             (T isa DataType && isconcretetype(T)) || T isa Union || continue
             # the argument (and for some aggregates, its roots)
             params = sink_parameters(T)
-            lowered = JuliaIR.llvm_type(T; allow_boxed=true)
+            lowered = convert(LLVMType, T; allow_boxed=true)
             if isempty(params)
                 @test JuliaIR.deserves_stack(T)
                 @test lowered isa LLVM.VoidType
@@ -224,7 +139,7 @@ end
                 arg = params[1]
                 tracked = arg isa LLVM.PointerType && arg.addrspace == 10
                 @test JuliaIR.deserves_argbox(T) ==
-                      (tracked && (JuliaIR.isboxed(T) || lowered != arg))
+                      (tracked && (LLVM.Interop.isboxed(T) || lowered != arg))
                 @test JuliaIR.deserves_retbox(T) == JuliaIR.deserves_argbox(T)
             end
         end
@@ -243,10 +158,11 @@ end
     @test !JuliaIR.deserves_argbox(LoweringCorpus.WithRef)
 
     @dispose ctx=Context(; opaque_pointers=true) begin
-        @test JuliaIR.deserves_sret(LoweringCorpus.Pad, JuliaIR.llvm_type(LoweringCorpus.Pad))
-        @test !JuliaIR.deserves_sret(Int, JuliaIR.llvm_type(Int))
+        Pad = LoweringCorpus.Pad
+        @test JuliaIR.deserves_sret(Pad, convert(LLVMType, Pad))
+        @test !JuliaIR.deserves_sret(Int, convert(LLVMType, Int))
         V = NTuple{4,VecElement{Float64}}
-        @test !JuliaIR.deserves_sret(V, JuliaIR.llvm_type(V))
+        @test !JuliaIR.deserves_sret(V, convert(LLVMType, V))
     end
 end
 
@@ -310,34 +226,6 @@ end
                 divs = JuliaIR.check_layout(MemoryRef{Int}, dl32)
                 @test any(d -> d.path == "$(MemoryRef{Int}).ptr_or_offset" &&
                                d.property === :size, divs)
-            end
-        end
-    end
-end
-
-# The lowering of Julia's own LLVM, carried in bitcode into a context of the current
-# library, is the same as the port's in that context.
-@testset "bitcode carrier" begin
-    # the types that lower to `void` can't be carried as a parameter
-    voids, bitcode = Context(; library=:julia, opaque_pointers=true) do ctx
-        @dispose mod=LLVM.Module("carrier") begin
-            voids = Bool[]
-            for (i, T) in enumerate(TYPES)
-                ty = first(cpp_lowering(T))
-                push!(voids, ty isa LLVM.VoidType)
-                voids[end] && continue
-                LLVM.Function(mod, "t$i", LLVM.FunctionType(LLVM.VoidType(), [ty]))
-            end
-            voids, convert(Vector{UInt8}, mod)
-        end
-    end
-    @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, bitcode) begin
-        for (i, T) in enumerate(TYPES)
-            ty = JuliaIR.llvm_type(T; allow_boxed=true)
-            if voids[i]
-                @test ty isa LLVM.VoidType
-            else
-                @test only(mod.functions["t$i"].function_type.parameters) == ty
             end
         end
     end
