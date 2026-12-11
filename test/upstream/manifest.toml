@@ -40,9 +40,9 @@
 # llvm-compat/llvm<major>/<minor> after the port patch (see derive.jl).
 
 [pins."1.10"]
-tag = "v1.10.13"
-commit = "e184dd512e35c5a6e036c9aab5e4de5a3345f62d"
-julia = "1.10.13"
+tag = "v1.10.14"
+commit = "86ef4a7b91db76b041ced6b34b6a1ebc7f86e381"
+julia = "1.10.14"
 llvm = 15
 
 [pins."1.11"]
@@ -58,9 +58,9 @@ julia = "1.12.7"
 llvm = 18
 
 [pins."1.13"]
-tag = "v1.13.4"
-commit = "c1ac32ab73354bbe9bb767f91e0a2b857141fe70"
-julia = "1.13.4"
+tag = "v1.13.5"
+commit = "f7631d187504626452bee31f4609bbd0ffbcad16"
+julia = "1.13.5"
 llvm = 20
 
 [pins."1.14"]
