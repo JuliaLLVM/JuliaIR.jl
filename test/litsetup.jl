@@ -105,6 +105,8 @@ function lit_params(; exec_root::String, bindir::String)
         "targets" => join(lowercase.(string.(LLVM.backends())), ","),
         "llvm_major" => string(LLVM.version().major),
         "julia_llvm" => julia_llvm_in_use() ? "1" : "0",
+        # (only known for Julia's library)
+        "llvm_asserts" => julia_llvm_in_use() && LLVM.is_asserts() ? "1" : "0",
         # the passes process the running Julia's IR: its dialect's minor version, and the
         # known ones
         "julia_minor" => lit_minor(JuliaIR.Dialect(VERSION).minor),

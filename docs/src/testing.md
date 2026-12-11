@@ -57,6 +57,10 @@ known dialects use the newest known one. Restrict a test with
 A misspelled feature would skip its lines silently, so a testset checks that every
 `julia-*` feature under `test/lit` names a known version.
 
+Other features: `llvm-ge-N` for LLVM N or later, `julia-llvm` when the passes run on
+Julia's own LLVM (where Julia's C++ passes are available), and `asserts` when that LLVM
+has assertions enabled (an assert build of Julia; unknown for a standalone library).
+
 Set `JULIAIR_LEDGER` to a file to record which ports ran. Each invocation appends its
 process ID, `pass`, pass name, Julia version and LLVM version. `jlopt` also records the
 pipeline. This lets a RUN line verify that it used the port:

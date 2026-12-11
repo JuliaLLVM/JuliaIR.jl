@@ -59,6 +59,11 @@ for major in range(15, int(params['llvm_major']) + 1):
 if params['julia_llvm'] == '1':
     config.available_features.add('julia-llvm')
 
+# an LLVM built with assertions (Julia's, in an assert build of Julia), for
+# `UNSUPPORTED: asserts`, like in LLVM's own tests
+if params.get('llvm_asserts') == '1':
+    config.available_features.add('asserts')
+
 # the Julia version, by the minor version of its dialect (a nightly newer than the known
 # versions has the newest one's), for `REQUIRES: julia-1.13` or `%if julia-1.12 %{ ... %}`;
 # `julia-ge-1.12` for 1.12 or later

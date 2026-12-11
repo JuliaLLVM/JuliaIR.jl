@@ -3,6 +3,11 @@
 ; the intrinsic's own location before LLVM 18, and from LLVM 18 on, the one of the next
 ; instruction that isn't a debug intrinsic (`Instruction::getStableDebugLoc`). From LLVM 19
 ; on, the intrinsic is parsed into a debug record, which isn't an instruction.
+;
+; Inserting the PHI there, before an instruction with debug records, fails an assertion of
+; LLVM 19 and later ("Inserting PHI after debug-records!"), in Julia's C++ pass as in the
+; port (`@cfunction`s compiled by Julia don't have a debug record there).
+; UNSUPPORTED: asserts && llvm-ge-19
 
 ; RUN: opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %s | FileCheck %s --check-prefix=%if llvm-ge-18 %{STABLE%} %else %{INTRINSIC%}
 
