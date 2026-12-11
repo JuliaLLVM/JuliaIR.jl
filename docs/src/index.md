@@ -247,7 +247,11 @@ Differences with Julia's C++ passes:
   from Julia 1.12 on (JuliaLang/julia#54113; the C++ pass of 1.10 and 1.11 skips them in
   stores, returns and GEPs, and crashes on an address space cast of them), and names `ptrtoint` violations as Julia 1.14 does.
 - CombineMulAdd only exists in Julia 1.10 and 1.11; for the IR of later versions it does
-  nothing.
+  nothing. LowerSIMDLoop marks the `fmul` that feeds an addition of a reduction
+  `contract` on every version, as from Julia 1.12 on, which moved this from CombineMulAdd
+  to LowerSIMDLoop (JuliaLang/julia#55802); for the IR of 1.10 and 1.11, CombineMulAdd
+  marks it later in the pipeline, at levels 2 and 3, where the multiply still only feeds
+  the addition.
 - LowerExcHandlers declares the runtime functions and lifetime intrinsics only in
   modules where it lowers handlers (the C++ pass declares them, and reports a change, for
   every function of a module that declares `julia.except_enter`, which also lets the

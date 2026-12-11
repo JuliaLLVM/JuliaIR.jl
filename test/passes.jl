@@ -676,8 +676,6 @@ end
         !8 = !DILocation(line: 9, scope: !3)
         """
     flags = "Loop marked for SIMD vectorization with flags { \"simd\": true, \"ivdep\": false }"
-    # Julia 1.12 and later also mark the multiplications feeding a reduction
-    combine = dialect.simdloop_check_combine
     remarks = []
     @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, ir) begin
         @dispose pb=PassBuilder(; remarks=r -> push!(remarks, r)) begin
@@ -687,7 +685,7 @@ end
         end
         str = string(mod)
         @test occursin("%a1 = fadd reassoc contract double %acc, %m", str)
-        @test occursin("%m = fmul $(combine ? "contract " : "")double", str)
+        @test occursin("%m = fmul contract double", str)
         @test occursin(r"!llvm.loop (![0-9]+)\n.*\n\1 = distinct !{\1, ![0-9]+}\n"s, str)
         # the other loop properties are kept, the marker is gone
         @test !occursin("julia.simdloop", str)
@@ -701,7 +699,7 @@ end
                 (:missed, "FirstArithmeticOpInChainIsUninteresting",
                  "first arithmetic op in chain is uninteresting", 0),
                 (:passed, "MarkedUnsafeAlgebra", "marked unsafe algebra on fadd", 0)]
-    combine && push!(expected, (:passed, "Marked for FMA", "marked for fma fmul", 0))
+    push!(expected, (:passed, "Marked for FMA", "marked for fma fmul", 0))
     push!(expected, (:passed, "MarkedUnsafeAlgebra", "marked unsafe algebra on fadd", 0))
     @test [(r.kind, r.name, r.message, r.line) for r in remarks] == expected
     @test all(r -> r.pass_name == "lower_simd_loop", remarks)

@@ -126,6 +126,24 @@ lines = '^  call void @julia\.write_barrier\(ptr addrspace\(10\) %\d+, ptr addrs
 reason = "a write barrier whose child is a removed allocation keeps its other operands, as on Julia 1.14 (the C++ of earlier versions erases the barrier)"
 decision = "docs/src/index.md: AllocOpt write barriers"
 
+# LowerSIMDLoop marks the multiplication feeding an addition of a reduction `contract`, as
+# from Julia 1.12 on; for 1.10 and 1.11, CombineMulAdd marks it at levels 2 and 3 of the
+# pipeline, so both sides drop the flag there.
+[[LowerSIMDLoop]]
+julia = ["1.10", "1.11"]
+side = "both"
+lines = '^(  %\d+ = fmul (?:reassoc |nnan |ninf |nsz |arcp )*)contract (.*)$'
+replace = '\1\2'
+reason = "the fmul feeding an addition of a reduction is marked contract by LowerSIMDLoop, as from Julia 1.12 on (JuliaLang/julia#55802); the C++ of 1.10 and 1.11 leaves it to CombineMulAdd, which only runs at levels 2 and 3 of the pipeline"
+decision = "docs/src/index.md: CombineMulAdd and LowerSIMDLoop"
+
+[[LowerSIMDLoop]]
+julia = ["1.10", "1.11"]
+side = "port"
+lines = '^! remark (?:passed lower_simd_loop Marked for FMA in .*: marked for fma fmul|missed lower_simd_loop Multiuse FMul in .*: fmul had multiple uses fmul)$'
+reason = "as above, with the remarks of the marking"
+decision = "docs/src/index.md: CombineMulAdd and LowerSIMDLoop"
+
 [[GCInvariantVerifier]]
 input = "inputs/gc-ptrtoint.ll"
 julia = ["1.10", "1.11", "1.12", "1.13"]

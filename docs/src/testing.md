@@ -52,7 +52,7 @@ known dialects use the newest known one. Restrict a test with
 
 ```
 ; RUN: %if julia-1.12 %{ opt -passes=jl-lower-exc-handlers -S %s | FileCheck %s %}
-; RUN: opt -passes=jl-lower-simdloop -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
+; RUN: opt -passes=jl-lower-exc-handlers -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.13 %{DIRECT%} %else %{LOWERED%}
 ```
 
 Some changes reach a minor version in a patch release or a prerelease (a backport), so

@@ -147,10 +147,6 @@ struct Dialect
     "The TBAA type names whose access tags LateLowerGC's cleanup makes mutable."
     tbaa_downgrade::Vector{String}
 
-    # loops
-    "Whether LowerSIMDLoop marks the multiplication feeding a reduction as `contract`."
-    simdloop_check_combine::Bool
-
     # DemoteFloat16
     "How the Julia version decides to demote `half` and `bfloat` (under the `:auto`
     policies): `:target_features` (`half` unless the function's target features or a
@@ -387,7 +383,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         has_gc_transition_bundle = minor >= v"1.12",
         has_zeroinit_indirect_bundle = minor >= v"1.13",
         tbaa_downgrade,
-        simdloop_check_combine = minor >= v"1.12",
         fp16_rule,
         gc_rooted_loads = minor >= v"1.14" ? :regions : :tbaa,
         gc_immutable_tbaa,
