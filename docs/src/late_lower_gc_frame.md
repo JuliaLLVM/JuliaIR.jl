@@ -199,8 +199,8 @@ Deliberate differences, on the IR of every Julia version:
 Fixes and features of later Julia versions that are applied to the IR of every version
 (none of them changes the output on IR that the older C++ pass handles):
 
-- Julia 1.14: extractelements of tracked or derived pointers at a dynamic index are
-  lifted (the C++ pass of 1.13 and older crashes).
+- Julia 1.14 and 1.13.5: extractelements of tracked or derived pointers at a dynamic index
+  are lifted (the C++ pass of 1.13.4 and older crashes; JuliaLang/julia#62933).
 - Julia 1.13: allocas that rooted pointers are stored to are found through selects and
   phis, as are the allocas of returned roots, and a trampoline that forwards its own
   `sret` argument is accepted (1.12 and older handle direct allocas only, and crash
