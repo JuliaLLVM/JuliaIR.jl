@@ -272,7 +272,7 @@ function collect_func_info(f::LLVM.Function, am, triple::LLVM.Triple, dialect::D
                     flag |= clone_bit(:math)
                 elseif startswith(name, "julia.cpu.")
                     if !startswith(name, "julia.cpu.have_fma.") ||
-                       always_have_fma(name, triple) === nothing
+                       always_have_fma(name, triple, dialect) === nothing
                         flag |= clone_bit(:cpu)
                     end
                 end

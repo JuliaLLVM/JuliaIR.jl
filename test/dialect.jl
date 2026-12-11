@@ -51,6 +51,7 @@ end
     @test (d10.cpu_features_rule, d13.cpu_features_rule, dm.cpu_features_rule) ==
           (:tokens, :tokens, :subtarget)
     @test !d13.has_cpu_supports && dm.has_cpu_supports
+    @test !d13.cpu_fma_f16 && d14.cpu_fma_f16
 
     @test (d10.alloc_initialization, d11.alloc_initialization, d12.alloc_initialization) ==
           (:none, :store, :memset)

@@ -91,6 +91,13 @@ struct Dialect
     "Whether `julia.cpu.supports.*` intrinsics exist (`Base.@cpu_supports`, lowered by
     CPUFeatures; Julia 1.14 and later)."
     has_cpu_supports::Bool
+    "Whether CPUFeatures folds `julia.cpu.have_fma.f16` to true where the subtarget has
+    half-precision arithmetic (`fullfp16` on AArch64 and 32-bit ARM, `avx512fp16` on x86,
+    `zfh` on RISC-V), so that AArch64 doesn't always have it and MultiVersioning clones its
+    callers there (Julia 1.14 and later, whose code generator emits it for
+    `have_fma(Float16)`; before, the pass always folds it to false). The change came to
+    1.14 after v1.14.0-beta2, which still calls the runtime for `Float16`."
+    cpu_fma_f16::Bool
 
     # multiversioning
     "How the flags of the targets in the `julia.mv.specs` module flag are encoded:
@@ -415,6 +422,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         has_cancellation_lowering = minor >= v"1.15",
         cpu_features_rule = minor >= v"1.14" ? :subtarget : :tokens,
         has_cpu_supports = minor >= v"1.14",
+        cpu_fma_f16 = minor >= v"1.14",
         mv_spec_flags = minor >= v"1.14" ? :packed : :target,
         mv_bf16 = minor >= v"1.11",
         mv_tables = minor == v"1.10" ? :offsets : :pointers,

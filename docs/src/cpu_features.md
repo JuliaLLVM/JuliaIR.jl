@@ -24,15 +24,20 @@ Up to Julia 1.13, a feature string is searched for the features that provide FMA
 | AArch64 | always, the features aren't read | |
 | anything else | never | |
 
-The feature string is the function's `target-features` attribute (also when it is
-empty), and without it the feature string of Julia's JIT. The first of the features in
+The pass folds `julia.cpu.have_fma.f16` to false (the code generator doesn't emit it
+there, but calls the runtime). The feature string is the function's `target-features` attribute
+(also when it is empty), and without it the feature string of Julia's JIT. The first of the features in
 the table that is found decides: `+fma,-fma` has FMA. Features that imply others don't
 count (`+avx512f` has no FMA here), and neither does `target-cpu`.
 
 From Julia 1.14 on, LLVM's tables for the target are asked whether the function's CPU
 and features enable the features: `+avx512f` has FMA, the last setting of a feature
 wins, and `target-cpu="haswell"` has FMA. RISC-V has FMA for `f32` with `+f` and for
-`f64` with `+d`. `julia.cpu.supports.<list>` is true when every name in the list is a
+`f64` with `+d`. `f16` has FMA with `fullfp16` on AArch64 and 32-bit ARM, `avx512fp16`
+on x86 and `zfh` on RISC-V; as `fullfp16` is optional on AArch64, multiversioning clones
+the functions that ask about `f16` there, which it doesn't for `f32` and `f64`. (This came
+to Julia 1.14 after v1.14.0-beta2, whose code generator still calls the runtime for
+`have_fma(Float16)`; the port applies it to every 1.14 version.) `julia.cpu.supports.<list>` is true when every name in the list is a
 feature that LLVM knows for the target and the target has it; unknown names (and an
 empty list) make it false. The CPU and features are the function's `target-cpu` and
 `target-features` attributes, each where present, and otherwise the target machine's:

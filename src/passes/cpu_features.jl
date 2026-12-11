@@ -31,17 +31,22 @@ const HAVE_FMA_PREFIX = "julia.cpu.have_fma."
 const CPU_SUPPORTS_PREFIX = "julia.cpu.supports."
 
 """
-    JuliaIR.always_have_fma(name::AbstractString, triple::LLVM.Triple)
+    JuliaIR.always_have_fma(name::AbstractString, triple::LLVM.Triple,
+                            dialect::Dialect=Dialect(VERSION))
 
 Whether code for `triple` has FMA for the type of the intrinsic `name`
 (`julia.cpu.have_fma.<type>`) whatever its CPU (`true` or `false`), or `nothing` when
-that depends on the CPU. AArch64 always has FMA for `f32` and `f64`. Julia's
-multiversioning uses this to skip clones that would only differ in the answer.
+that depends on the CPU. AArch64 always has FMA for `f32` and `f64`; for other types it
+never has (Julia 1.13 and older), or has it depending on the CPU (Julia 1.14 and later,
+where `f16` depends on `fullfp16`). Julia's multiversioning uses this to skip clones
+that would only differ in the answer.
 """
-function always_have_fma(name::AbstractString, triple::LLVM.Triple)
+function always_have_fma(name::AbstractString, triple::LLVM.Triple,
+                         dialect::Dialect=Dialect(VERSION))
     LLVM.isaarch64(triple) || return nothing
     typ = chopprefix(name, HAVE_FMA_PREFIX)
-    return typ == "f32" || typ == "f64"
+    (typ == "f32" || typ == "f64") && return true
+    return dialect.cpu_fma_f16 ? nothing : false
 end
 
 # the options that describe the target, which can't be combined
@@ -267,19 +272,25 @@ function have_fma_subtarget(run::CPUFeaturesRun, typ::String, caller::LLVM.Funct
     sti = function_subtarget(run, caller)
     sti === nothing && return false
     triple = run.triple
+    # half precision has its own features (Julia 1.14 and later)
+    half = run.dialect.cpu_fma_f16 && typ == "f16"
     if LLVM.isaarch64(triple)
+        half && return subtarget_has(run, sti, "fullfp16")
         return typ == "f32" || typ == "f64"
     elseif LLVM.isarm(triple)
+        half && return subtarget_has(run, sti, "fullfp16")
         subtarget_has(run, sti, "vfp4") && return (typ == "f32" || typ == "f64")
         subtarget_has(run, sti, "vfp4sp") && return typ == "f32"
         return false
     elseif LLVM.isx86(triple)
+        half && return subtarget_has(run, sti, "avx512fp16")
         (subtarget_has(run, sti, "fma") || subtarget_has(run, sti, "fma4")) &&
             return (typ == "f32" || typ == "f64")
         return false
     elseif LLVM.isriscv(triple)
         typ == "f32" && return subtarget_has(run, sti, "f")
         typ == "f64" && return subtarget_has(run, sti, "d")
+        half && return subtarget_has(run, sti, "zfh")
         return false
     end
     return false
@@ -319,16 +330,17 @@ compiled for. How depends on the Julia version, like Julia's C++ pass:
 
 - Up to Julia 1.13, the function's `target-features` attribute is searched for features
   that provide FMA (`+fma` or `+fma4` on x86, `+vfp4` or `+vfp4sp` on 32-bit ARM; AArch64
-  always has FMA, other architectures never). The first one found decides, and
-  implied features don't count. Without the attribute, `target_features` is searched,
-  or the feature string of `target_machine`; without either, the answer is the one Julia
-  gives for its own JIT. The CPU is never consulted, so `target_cpu` has no effect.
+  always has FMA, other architectures never; `f16` never has it). The first one found
+  decides, and implied features don't count. Without the attribute, `target_features` is
+  searched, or the feature string of `target_machine`; without either, the answer is the
+  one Julia gives for its own JIT. The CPU is never consulted, so `target_cpu` has no effect.
 - On Julia 1.14 and later, LLVM's tables for the target are asked whether the
   function's CPU and features enable the features (also through implications, and the
-  last setting of a feature wins). They are the function's `target-cpu` and
-  `target-features` attributes, each where present, and otherwise `target_cpu` and
-  `target_features`, or those of `target_machine`, which Julia's pipeline gives the
-  C++ pass. Without any of these, the generic CPU is used, as when the C++ pass runs by
+  last setting of a feature wins). `f16` has FMA with `fullfp16` on AArch64 and 32-bit
+  ARM, `avx512fp16` on x86 and `zfh` on RISC-V. The CPU and features are the function's
+  `target-cpu` and `target-features` attributes, each where present, and otherwise
+  `target_cpu` and `target_features`, or those of `target_machine`, which Julia's
+  pipeline gives the C++ pass. Without any of these, the generic CPU is used, as when the C++ pass runs by
   name (e.g. in `opt`): to use the JIT's target like Julia's pipeline does, pass the
   `cpu` and `features` of [`JuliaIR.jit_target`](@ref). The answer is false for
   triples whose target isn't registered with LLVM. A module without a triple is taken
