@@ -88,7 +88,9 @@ const RULES = [
          "intrinsics by an `align` attribute of the pointer (llvm/llvm-project#163802); " *
          "Julia's fixtures followed in f77337691e",
          Dict("1.10/gcroots.ll" => 3, "1.11/gcroots.ll" => 3, "1.12/gcroots.ll" => 3,
-              "1.13/gcroots.ll" => 3),
+              "1.13/gcroots.ll" => 3,
+              "1.10/gcroots.ll after port" => 3, "1.11/gcroots.ll after port" => 3,
+              "1.12/gcroots.ll after port" => 3, "1.13/gcroots.ll after port" => 3),
          function (line, kind)
              kind == :check || return line
              return replace(line, r"(@llvm\.masked\.(?:load|gather)[\w.]*\(.*?) (%[\w.]+), i32 (\d+), " =>
@@ -97,7 +99,9 @@ const RULES = [
     Rule("splat", 20,
          "LLVM 20 prints vector constants of equal elements as `splat (...)` " *
          "(llvm/llvm-project#112548); Julia's fixtures accept both since 5c6d5de87f",
-         Dict("1.10/gcroots.ll" => 1, "1.11/gcroots.ll" => 1, "1.12/gcroots.ll" => 1),
+         Dict("1.10/gcroots.ll" => 1, "1.11/gcroots.ll" => 1, "1.12/gcroots.ll" => 1,
+              "1.10/gcroots.ll after port" => 1, "1.11/gcroots.ll after port" => 1,
+              "1.12/gcroots.ll after port" => 1),
          function (line, kind)
              kind == :check || return line
              return replace(line, r"<(\d+) x ([^<>{}]+)> <([^<>{}]+)>" => function (m)
@@ -109,12 +113,28 @@ const RULES = [
                  return "<$(c[1]) x $(c[2])> {{($(escape_pattern(old))|$(escape_pattern(new)))}}"
              end)
          end),
+    Rule("gep-nuw", 19,
+         "LLVM 19 added the `nuw` flag of getelementptr (llvm/llvm-project#90824), which " *
+         "the port sets on the byte offsets of frame slots, as Julia's pass does since " *
+         "JuliaLang/julia#65275; the derived copies of the fixtures for older LLVM versions " *
+         "expect these GEPs without it",
+         Dict("1.10/gcroots.ll after port" => 14, "1.11/gcroots.ll after port" => 14,
+              "1.12/gcroots.ll after port" => 14, "1.10/final-lower-gc.ll after port" => 2,
+              "1.11/final-lower-gc.ll after port" => 2, "1.12/final-lower-gc.ll after port" => 2),
+         function (line, kind)
+             kind == :check || return line
+             return replace(line, "getelementptr inbounds i8, ptr %gcframe" =>
+                                  "getelementptr inbounds nuw i8, ptr %gcframe")
+         end),
     Rule("null-pointer-splat", 23,
          "LLVM 23 represents vectors of null pointers as splats of a null pointer " *
          "(llvm/llvm-project#195486) and prints them so; Julia's fixtures accept both " *
          "since 9091e10929",
          Dict("1.10/gcroots.ll" => 3, "1.11/gcroots.ll" => 3, "1.12/gcroots.ll" => 3,
-              "1.13/gcroots.ll" => 3, "1.12/late-lower-gc.ll" => 1, "1.13/late-lower-gc.ll" => 1),
+              "1.13/gcroots.ll" => 3, "1.12/late-lower-gc.ll" => 1, "1.13/late-lower-gc.ll" => 1,
+              "1.10/gcroots.ll after port" => 3, "1.11/gcroots.ll after port" => 3,
+              "1.12/gcroots.ll after port" => 3, "1.13/gcroots.ll after port" => 3,
+              "1.13/late-lower-gc.ll after port" => 1),
          function (line, kind)
              kind == :check || return line
              return replace(line, r"<(\d+) x (ptr(?: addrspace\(\d+\))?)> zeroinitializer" => function (m)

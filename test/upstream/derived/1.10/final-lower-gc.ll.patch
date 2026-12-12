@@ -1,0 +1,17 @@
+--- a/final-lower-gc.ll
++++ b/final-lower-gc.ll
+@@ -50,12 +50,12 @@
+   call void @julia.push_gc_frame({} addrspace(10)** %gcframe, i32 2)
+   %aboxed = call {} addrspace(10)* @ijl_box_int64(i64 signext %a)
+ ; TYPED: %frame_slot_1 = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 3
+-; OPAQUE: %frame_slot_1 = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 3
++; OPAQUE: %frame_slot_1 = getelementptr inbounds i8, ptr %gcframe, i64 24
+   %frame_slot_1 = call {} addrspace(10)** @julia.get_gc_frame_slot({} addrspace(10)** %gcframe, i32 1)
+   store {} addrspace(10)* %aboxed, {} addrspace(10)** %frame_slot_1, align 8
+   %bboxed = call {} addrspace(10)* @ijl_box_int64(i64 signext %b)
+ ; TYPED: %frame_slot_2 = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 2
+-; OPAQUE: %frame_slot_2 = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: %frame_slot_2 = getelementptr inbounds i8, ptr %gcframe, i64 16
+   %frame_slot_2 = call {} addrspace(10)** @julia.get_gc_frame_slot({} addrspace(10)** %gcframe, i32 0)
+   store {} addrspace(10)* %bboxed, {} addrspace(10)** %frame_slot_2, align 8
+ ; TYPED: call void @boxed_simple({} addrspace(10)* %aboxed, {} addrspace(10)* %bboxed)
