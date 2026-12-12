@@ -484,9 +484,7 @@ end
 
 # The children of a write barrier (`writeBarrierChildren`): the arguments after the
 # parent, without the slot operands of field barriers, which alternate with the children.
-# `fns` is a pass' table of Julia's functions (`JuliaFunctions`, LateLowerGCFrame's
-# `GCFunctions`).
-function write_barrier_children(fns, call::Instruction)
+function write_barrier_children(fns::JuliaFunctions, call::Instruction)
     args = collect(call.arguments)
     field = is_field_write_barrier(fns, call.called_operand)
     return [args[i] for i in 2:length(args) if !field || isodd(i)]

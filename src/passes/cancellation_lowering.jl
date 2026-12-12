@@ -58,7 +58,7 @@ mutable struct CancellationLowering
     opts::PassOptions
     mod::LLVM.Module
     f::LLVM.Function
-    fns::GCFunctions
+    fns::JuliaFunctions
     builder::IRBuilder
     gc::GCCodegen
     pgcstack::Union{Nothing,Value}
@@ -358,7 +358,7 @@ function cancellation_lowering!(f::LLVM.Function, am, opts::PassOptions)
     dialect.has_cancellation_lowering || return PreservedAnalyses(AllAnalyses)
     mod = LLVM.parent(f)
     @dispose builder=IRBuilder() begin
-        fns = GCFunctions(mod, dialect)
+        fns = JuliaFunctions(mod, dialect)
         gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod))
         p = CancellationLowering(opts, mod, f, fns, builder, gc, nothing, nothing, nothing,
                                  nothing, nothing)

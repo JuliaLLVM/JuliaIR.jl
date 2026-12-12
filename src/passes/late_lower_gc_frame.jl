@@ -99,50 +99,6 @@ function set_array_alloca!(S::State, ai::Instruction, n::Int)
     S.array_alloca_roots[ai] = n
 end
 
-# the functions of Julia's runtime interface in a module (`JuliaPassContext`)
-struct GCFunctions
-    pgcstack_getter::Union{Nothing,LLVM.Function}
-    adoptthread::Union{Nothing,LLVM.Function}
-    gcroot_flush::Union{Nothing,LLVM.Function}
-    gc_preserve_begin::Union{Nothing,LLVM.Function}
-    gc_preserve_end::Union{Nothing,LLVM.Function}
-    pointer_from_objref::Union{Nothing,LLVM.Function}
-    pointer_to_objref::Union{Nothing,LLVM.Function}
-    gc_loaded::Union{Nothing,LLVM.Function}
-    alloc_obj::Union{Nothing,LLVM.Function}
-    alloc_memory::Union{Nothing,LLVM.Function}
-    typeof::Union{Nothing,LLVM.Function}
-    blackbox::Union{Nothing,LLVM.Function}
-    write_barriers::Vector{LLVM.Function}
-    field_write_barriers::Vector{LLVM.Function}
-    pop_handler_noexcept::Union{Nothing,LLVM.Function}
-    call::Union{Nothing,LLVM.Function}
-    call2::Union{Nothing,LLVM.Function}
-    call3::Union{Nothing,LLVM.Function}
-    cancellation_point::Union{Nothing,LLVM.Function}
-end
-
-function GCFunctions(mod::LLVM.Module, dialect::Dialect)
-    fns = mod.functions
-    lookup(name) = get(fns, name, nothing)
-    barriers = LLVM.Function[f for f in lookup.(dialect.write_barriers) if f !== nothing]
-    field_barriers = LLVM.Function[f for f in barriers if startswith(LLVM.name(f), "julia.field_write_barrier")]
-    return GCFunctions(lookup("julia.get_pgcstack"), lookup("julia.get_pgcstack_or_new"),
-                       lookup("julia.gcroot_flush"), lookup("llvm.julia.gc_preserve_begin"),
-                       lookup("llvm.julia.gc_preserve_end"),
-                       lookup("julia.pointer_from_objref"),
-                       dialect.has_pointer_to_objref ? lookup("julia.pointer_to_objref") : nothing,
-                       dialect.has_gc_loaded ? lookup("julia.gc_loaded") : nothing,
-                       lookup("julia.gc_alloc_obj"),
-                       dialect.has_gc_alloc_memory ? lookup("julia.gc_alloc_memory") : nothing,
-                       lookup("julia.typeof"), lookup("julia.blackbox"), barriers, field_barriers,
-                       lookup("ijl_pop_handler_noexcept"), lookup("julia.call"),
-                       lookup("julia.call2"),
-                       dialect.has_call3 ? lookup("julia.call3") : nothing,
-                       dialect.has_cancellation_lowering ?
-                           lookup("julia.cancellation_point") : nothing)
-end
-
 # What the pass knows of TBAA metadata, which is uniqued in the context and whose operands
 # passes don't set, so the same for all functions of a module (`module_facts`), as is what
 # follows from the operands of a tag's ancestors: its own tags, once a function has built
@@ -210,7 +166,7 @@ mutable struct LateLowerGCFrame
     mod::LLVM.Module
     f::LLVM.Function
     am::Any
-    fns::GCFunctions
+    fns::JuliaFunctions
     intrinsics::GCIntrinsics
     builder::IRBuilder
     gc::GCCodegen
@@ -1893,7 +1849,7 @@ function get_or_add_pgcstack!(p::LateLowerGCFrame)
                                LLVM.FunctionType(LLVM.PointerType(AS_GENERIC)))
         # like the C++'s assignment to `pgcstack_getter`: the next transition in this
         # function finds the call inserted below instead of adding another
-        p.fns = GCFunctions(p.mod, p.dialect)
+        p.fns = JuliaFunctions(p.mod, p.dialect)
     end
     position_before!(p.builder, first(entry.instructions); debug=true)
     return call!(p.builder, getter.function_type, getter, Value[])
@@ -2546,7 +2502,7 @@ function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
     @dispose builder=IRBuilder() begin
         tbaa = module_facts(TBAACache, opts, mod, TBAACache)
         gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod); tbaa=tbaa.tags)
-        p = LateLowerGCFrame(dialect, opts, mod, f, am, GCFunctions(mod, dialect),
+        p = LateLowerGCFrame(dialect, opts, mod, f, am, JuliaFunctions(mod, dialect),
                              GCIntrinsics(), builder, gc, nothing, nothing, false, tbaa,
                              adopted)
         declare_small_alloc && get_or_declare(p.gc, :gc_small_alloc)

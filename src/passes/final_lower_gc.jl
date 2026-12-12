@@ -321,8 +321,7 @@ end
 ## the pass
 
 function_gcstack(p::FinalLowerGC, f::LLVM.Function) =
-    get_pgcstack(p.dialect, f, get(p.mod.functions, "julia.get_pgcstack", nothing),
-                 get(p.mod.functions, "julia.get_pgcstack_or_new", nothing))
+    get_pgcstack(p.dialect, f, p.fns.pgcstack_getter, p.fns.adoptthread)
 
 # Lower the intrinsics in one function. Returns `:skipped` (no GC stack, or no GC intrinsic
 # in the module), `:changed`, or `:cfg_changed` (blocks were split for write barriers).
@@ -345,12 +344,11 @@ function final_lower_gc_function!(p::FinalLowerGC, f::LLVM.Function; declare::Bo
         # Julia 1.14 lowers allocations and write barriers first, as barriers split
         # blocks and may add `julia.queue_gc_root` calls
         alloc_bytes = lookup("julia.gc_alloc_bytes")
-        barriers = filter(!isnothing, lookup.(dialect.write_barriers))
         allocs, write_barriers = Instruction[], Instruction[]
         for bb in f.blocks, inst in bb.instructions
             inst isa LLVM.CallInst || continue
             callee = inst.called_operand
-            any(b -> b == callee, barriers) && push!(write_barriers, inst)
+            is_write_barrier(p.fns, callee) && push!(write_barriers, inst)
             is_fn(alloc_bytes, callee) && push!(allocs, inst)
         end
         foreach(call -> lower_gc_alloc_bytes!(p, call), allocs)
