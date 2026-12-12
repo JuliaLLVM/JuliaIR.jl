@@ -936,10 +936,15 @@ function explain(cpp, port, exceptions)
     sides = Dict("cpp" => cpp, "port" => port)
     for (i, e) in enumerate(exceptions)
         e.action === :accept || continue
-        other = sides[e.side == "cpp" ? "port" : "cpp"]
+        this, other = sides[e.side], sides[e.side == "cpp" ? "port" : "cpp"]
         # (`! ok` stands for a module that verified, when this side failed)
-        if any(l -> occursin(e.lines, l), split(sides[e.side], '\n')) &&
-           (!startswith(other, "! ") || other == "! ok") && !occursin("\n! invalid IR", other)
+        verifies(text) = (!startswith(text, "! ") || text == "! ok") &&
+            !occursin("\n! invalid IR", text)
+        matched = filter(l -> occursin(e.lines, l), split(this, '\n'))
+        # the accepted side must verify too, unless its failure is what is accepted
+        failure(line) = startswith(line, "! ") && !startswith(line, "! remark ")
+        if !isempty(matched) && verifies(other) &&
+           (any(failure, matched) || verifies(this))
             return :accepted, [i], ""
         end
     end

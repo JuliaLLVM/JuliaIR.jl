@@ -235,6 +235,20 @@ end
     @test canonical_slot_addresses(stored) == stored
 end
 
+@testset "accepted outputs verify" begin
+    e = Recorded("P", "*", r".*", String[], "", "port", r"^  store ptr null", :accept, "", "", "")
+    port = "define void @f() {\n  store ptr null, ptr @g, align 8\n  ret void\n}"
+    cpp = "define void @f() {\n  ret void\n}"
+    @test explain(cpp, port, [e])[1] === :accepted
+    @test explain(cpp, port * "\n! invalid IR: bad", [e])[1] === :different
+    @test explain(cpp * "\n! invalid IR: bad", port, [e])[1] === :different
+    status = Recorded("P", "*", r".*", String[], "", "port", r"^! invalid IR: bad", :accept, "", "", "")
+    @test explain(cpp, port * "\n! invalid IR: bad", [status])[1] === :accepted
+    # a remark isn't a failure: accepting it doesn't accept invalid IR
+    remark = Recorded("P", "*", r".*", String[], "", "port", r"^! remark ", :accept, "", "", "")
+    @test explain(cpp, port * "\n! invalid IR: bad\n! remark passed P r in f: m", [remark])[1] === :different
+end
+
 @testset "overaligned padding fixture in pipelines" begin
     lines = ["define void @before() {", "  call void @f()", "  ret void", "}",
              "define void @overaligned_gc_padding(<4 x ptr> %0) {", "  %2 = alloca ptr, i32 20, align 64",

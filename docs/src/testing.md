@@ -360,7 +360,8 @@ Each comparison is one of:
   much to be rewritten away (the C++ pass produces invalid IR, or the port's analysis
   differs by decision). Such an entry names its inputs and accepts the difference when a
   line of the C++ output matches (e.g. the verifier's message, or the allocation the C++
-  keeps) and the port's output is a module that verifies;
+  keeps) and both outputs are modules that verify (unless the matching line is the
+  accepted side's failure);
 - *different*: a finding, reported with the diff, which makes the run fail.
 
 Inputs that don't parse or verify, inputs on which the prefix pipeline fails (listed with
