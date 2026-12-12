@@ -280,7 +280,9 @@ julia --project=test test/upstream/derive.jl julia-src --llvm 23 --check
 ```
 
 The clone must contain all pinned commits. Patches are generated for pins whose bundled
-LLVM is older than the requested version.
+LLVM is older than the requested version. CI runs the `--check` form (job "LLVM
+compatibility patches"), so a change to a pin, a port patch or a rule fails until the
+patches are regenerated.
 
 The script applies a list of rules, one per change of LLVM. Each rule names the LLVM
 change (the version, the upstream pull request) and how Julia's own fixtures were adapted
