@@ -16,6 +16,9 @@
 - Breaking: the experimental `(pm, p::JuliaPipeline)` methods of the stages of the
   rebuilt pipeline (`early_simplification!` and the others) are removed; build the whole
   pipeline with `JuliaIR.build_pipeline!`.
+- Breaking: `JuliaIR.runtime_layout` and `JuliaIR.runtime_fact` no longer take a module,
+  which they didn't use: `runtime_layout(dialect; facts...)`,
+  `runtime_layout(opts::PassOptions)` and `runtime_fact(dialect, name; facts...)`.
 
 ## v0.1.4
 

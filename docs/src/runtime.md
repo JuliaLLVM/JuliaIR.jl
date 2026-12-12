@@ -16,7 +16,7 @@ takes a `savemask` argument, for instance, follows the module's triple (none on 
 not the running Julia. A pass reads the facts through [`JuliaIR.runtime_layout`](@ref):
 
 ```julia
-rt = JuliaIR.runtime_layout(dialect, mod)
+rt = JuliaIR.runtime_layout(dialect)
 rt.task_ptls      # 168 on Julia 1.12 on a 64-bit machine
 rt.handler_size   # 264 on Julia 1.12 on x86-64 Linux
 ```

@@ -2501,7 +2501,7 @@ function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
     mod = LLVM.parent(f)
     @dispose builder=IRBuilder() begin
         tbaa = module_facts(TBAACache, opts, mod, TBAACache)
-        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod); tbaa=tbaa.tags)
+        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts); tbaa=tbaa.tags)
         p = LateLowerGCFrame(dialect, opts, mod, f, am, JuliaFunctions(mod, dialect),
                              GCIntrinsics(), builder, gc, nothing, nothing, false, tbaa,
                              adopted)

@@ -38,7 +38,7 @@ end
 
 function FinalLowerGC(opts::PassOptions, mod::LLVM.Module, builder::IRBuilder)
     dialect = opts.dialect
-    gc = GCCodegen(dialect, mod, builder, runtime_layout(dialect, mod))
+    gc = GCCodegen(dialect, mod, builder, runtime_layout(dialect))
     return FinalLowerGC(dialect, opts.extra[keys(FINAL_LOWER_GC_ADOPTED)], mod, builder, gc,
                         JuliaFunctions(mod, dialect), nothing,
                         Dict{Symbol,LLVM.Function}(), false)

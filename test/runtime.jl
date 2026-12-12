@@ -1,11 +1,7 @@
 using LLVM, LLVM.IR, InteractiveUtils
 
-# the facts for a module of the running Julia's dialect
-function facts(; kwargs...)
-    @dispose ctx=Context(; opaque_pointers=true) mod=LLVM.Module("facts") begin
-        return JuliaIR.runtime_layout(JuliaIR.Dialect(VERSION), mod; kwargs...)
-    end
-end
+# the facts of the running Julia's dialect
+facts(; kwargs...) = JuliaIR.runtime_layout(JuliaIR.Dialect(VERSION); kwargs...)
 
 @testset "runtime facts" begin
 
@@ -244,16 +240,14 @@ end
         @test_throws ArgumentError("option setjmp requires a non-empty string") JuliaIR.parse_options("setjmp="; options)
         @test JuliaIR.parse_options("setjmp=__sigsetjmp"; options).extra.setjmp == "__sigsetjmp"
     end
-    @dispose ctx=Context(; opaque_pointers=true) mod=LLVM.Module("m") begin
-        rt = JuliaIR.runtime_layout(opts, mod)
-        @test rt.task_ptls == 100
-        @test rt.tls_elf_support === true
-        @test rt.tls_offset == -4
-        @test rt.pgcstack_key == 0x10
-        @test rt.cfunction_cache === :arguments
-        @test rt.task_gcstack == facts().task_gcstack
-        @test JuliaIR.runtime_fact(JuliaIR.Dialect(VERSION), mod, :task_ptls; task_ptls=12) == 12
-    end
+    rt = JuliaIR.runtime_layout(opts)
+    @test rt.task_ptls == 100
+    @test rt.tls_elf_support === true
+    @test rt.tls_offset == -4
+    @test rt.pgcstack_key == 0x10
+    @test rt.cfunction_cache === :arguments
+    @test rt.task_gcstack == facts().task_gcstack
+    @test JuliaIR.runtime_fact(JuliaIR.Dialect(VERSION), :task_ptls; task_ptls=12) == 12
 end
 
 end

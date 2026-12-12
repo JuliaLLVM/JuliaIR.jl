@@ -359,7 +359,7 @@ function cancellation_lowering!(f::LLVM.Function, am, opts::PassOptions)
     mod = LLVM.parent(f)
     @dispose builder=IRBuilder() begin
         fns = JuliaFunctions(mod, dialect)
-        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod))
+        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts))
         p = CancellationLowering(opts, mod, f, fns, builder, gc, nothing, nothing, nothing,
                                  nothing, nothing)
         p.pgcstack = get_pgcstack(dialect, f, fns.pgcstack_getter, fns.adoptthread)

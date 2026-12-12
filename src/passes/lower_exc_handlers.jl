@@ -115,7 +115,7 @@ function lower_exc_handlers!(f::LLVM.Function, am, opts::PassOptions)
     # lowers handlers, so that the runtime facts are only needed then.
     isempty(enters) && isempty(leaves) && return PreservedAnalyses(AllAnalyses)
 
-    rt = runtime_layout(opts, mod)
+    rt = runtime_layout(opts)
     handler_size = rt.handler_size
     # the C++ pass aligns the buffers to 16 bytes, more than any target's jl_handler_t needs
     handler_align = max(16, rt.handler_align)
