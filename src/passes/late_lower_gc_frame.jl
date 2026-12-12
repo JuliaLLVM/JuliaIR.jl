@@ -16,11 +16,6 @@ is_tracked_value(@nospecialize(v::Value)) =
         t isa PointerType && t.addrspace == AS_TRACKED
     end
 
-# the address space of a pointer or vector of pointers
-value_addrspace(@nospecialize(v::Value)) = scalar_type(v.value_type).addrspace
-
-is_pointer_value(@nospecialize(v::Value)) = v.value_type isa PointerType
-
 # the type at a path of indices in an aggregate type (`ExtractValueInst::getIndexedType`)
 function indexed_type(@nospecialize(t::LLVMType), idxs)
     for i in idxs
@@ -29,6 +24,8 @@ function indexed_type(@nospecialize(t::LLVMType), idxs)
     return t
 end
 
+# `isa<UndefValue>`, which in LLVM also matches poison (LLVM.jl's `PoisonValue` is not a
+# subtype of `UndefValue`)
 is_undef(@nospecialize(v::Value)) = v isa UndefValue || v isa PoisonValue
 
 # `MemoryEffects::onlyReadsMemory` and `onlyAccessesArgPointees`, over all the locations
@@ -251,7 +248,7 @@ function find_base_value(p::LateLowerGCFrame, S::State, @nospecialize(v::Value),
     fld_idx = -1
     while true
         if use_cache
-            if is_pointer_value(cur)
+            if is_pointer(cur)
                 haskey(S.all_ptr_numbering, cur) && return (cur, fld_idx)
             else
                 haskey(S.all_composite_numbering, cur) && return (cur, fld_idx)
@@ -261,7 +258,7 @@ function find_base_value(p::LateLowerGCFrame, S::State, @nospecialize(v::Value),
             cur = cur.operands[1]
         elseif cur isa LLVM.AddrSpaceCastInst
             new = cur.operands[1]
-            value_addrspace(new) == 0 && break
+            pointer_addrspace(new) == 0 && break
             cur = new
         elseif cur isa LLVM.FreezeInst
             cur = cur.operands[1]
@@ -361,7 +358,7 @@ end
 function maybe_extract_scalar(p::LateLowerGCFrame, S::State, val_expr::Tuple{Value,Int},
                               insert_before::Instruction)
     v, idx = val_expr
-    if is_pointer_value(v)
+    if is_pointer(v)
         @assert idx == -1
         if !is_tracked_value(v)
             base = number_base!(p, S, v)
@@ -402,7 +399,7 @@ end
 function get_ptr_for_number(p::LateLowerGCFrame, S::State, num::Int, insert_before::Instruction)
     val = S.reverse_ptr_numbering[num]
     idx = -1
-    if !is_pointer_value(val)
+    if !is_pointer(val)
         all_nums = S.all_composite_numbering[val]
         idx = findfirst(==(num), all_nums) - 1
     end
@@ -410,7 +407,7 @@ function get_ptr_for_number(p::LateLowerGCFrame, S::State, num::Int, insert_befo
 end
 
 is_numbered(S::State, @nospecialize(v::Value)) =
-    is_pointer_value(v) ? haskey(S.all_ptr_numbering, v) :
+    is_pointer(v) ? haskey(S.all_ptr_numbering, v) :
                           haskey(S.all_composite_numbering, v)
 
 function lift_select!(p::LateLowerGCFrame, S::State, si::Instruction)
@@ -424,19 +421,19 @@ function lift_select!(p::LateLowerGCFrame, S::State, si::Instruction)
     false_base = maybe_extract_scalar(p, S, find_base_value(p, S, si.operands[3], false), si)
     true_bases = Value[]
     false_bases = Value[]
-    if !is_pointer_value(true_base)
+    if !is_pointer(true_base)
         true_bases = maybe_extract_vector(p, S, true_base, si)
         num_roots = length(true_bases)
     end
-    if !is_pointer_value(false_base)
+    if !is_pointer(false_base)
         false_bases = maybe_extract_vector(p, S, false_base, si)
         num_roots = length(false_bases)
     end
     # handled recursively, through a PHI node
     is_numbered(S, si) && return
     for i in 0:num_roots-1
-        true_elem = is_pointer_value(true_base) ? true_base : true_bases[i+1]
-        false_elem = is_pointer_value(false_base) ? false_base : false_bases[i+1]
+        true_elem = is_pointer(true_base) ? true_base : true_bases[i+1]
+        false_elem = is_pointer(false_base) ? false_base : false_bases[i+1]
         cond = si.operands[1]
         if is_vector_type(cond.value_type)
             cond = LLVM.ExtractElementInst(LLVM.before(si), cond,
@@ -465,7 +462,7 @@ function lift_extract_element!(p::LateLowerGCFrame, S::State, eei::Instruction)
     haskey(S.all_ptr_numbering, eei) && return
     base = maybe_extract_scalar(p, S, find_base_value(p, S, eei.operands[1], false), eei)
     haskey(S.all_ptr_numbering, eei) && return  # handled recursively
-    if is_pointer_value(base)
+    if is_pointer(base)
         S.all_ptr_numbering[eei] = number!(p, S, base)
         return
     end
@@ -509,9 +506,9 @@ function lift_phi!(p::LateLowerGCFrame, S::State, phi::Instruction)
         terminator = incoming_bb.terminator
         base = maybe_extract_scalar(p, S, find_base_value(p, S, incoming, false), terminator)
         incoming_bases = Value[]
-        is_pointer_value(base) || (incoming_bases = maybe_extract_vector(p, S, base, terminator))
+        is_pointer(base) || (incoming_bases = maybe_extract_vector(p, S, base, terminator))
         for (i, lift) in enumerate(lifted)
-            elem = is_pointer_value(base) ? base : incoming_bases[i]
+            elem = is_pointer(base) ? base : incoming_bases[i]
             push!(lift.incoming, (elem, incoming_bb))
         end
     end
@@ -561,7 +558,7 @@ starts_with(elem::Vector{Int}, idxs::Vector{Int}) =
 
 # assign pointer numbers to a def instruction
 function number_all_base!(p::LateLowerGCFrame, S::State, @nospecialize(cur::Value))
-    if is_pointer_value(cur)
+    if is_pointer(cur)
         n = get(S.all_ptr_numbering, cur, nothing)
         n === nothing || return [n]
     else
@@ -632,7 +629,7 @@ function number_all_base!(p::LateLowerGCFrame, S::State, @nospecialize(cur::Valu
         else
             error("LateLowerGCFrame: unexpected generating operation for derived values: $(string(cur))")
         end
-        numbers = is_pointer_value(cur) ? [S.all_ptr_numbering[cur]] :
+        numbers = is_pointer(cur) ? [S.all_ptr_numbering[cur]] :
                                           S.all_composite_numbering[cur]
     else
         # numbered sequentially
@@ -642,7 +639,7 @@ function number_all_base!(p::LateLowerGCFrame, S::State, @nospecialize(cur::Valu
             S.reverse_ptr_numbering[num] = cur
         end
     end
-    if is_pointer_value(cur)
+    if is_pointer(cur)
         @assert length(numbers) == 1
         S.all_ptr_numbering[cur] = numbers[1]
     else
@@ -653,7 +650,7 @@ end
 
 # the pointer number of every GC-tracked value inside `v`
 function number_all!(p::LateLowerGCFrame, S::State, @nospecialize(v::Value))
-    if is_pointer_value(v)
+    if is_pointer(v)
         n = get(S.all_ptr_numbering, v, nothing)
         n === nothing || return [n]
     else
@@ -664,7 +661,7 @@ function number_all!(p::LateLowerGCFrame, S::State, @nospecialize(v::Value))
     tracked.count == 0 && return Int[]
     cur, idx = find_base_value(p, S, v)
     number = -1
-    if is_pointer_value(cur)
+    if is_pointer(cur)
         # the base is a single pointer: number it
         number = number_base!(p, S, cur)
         numbers = fill(number, tracked.count)
@@ -677,7 +674,7 @@ function number_all!(p::LateLowerGCFrame, S::State, @nospecialize(v::Value))
         end
     end
     if cur != v
-        if is_pointer_value(v)
+        if is_pointer(v)
             S.all_ptr_numbering[v] = number
         else
             S.all_composite_numbering[v] = numbers
@@ -739,7 +736,7 @@ end
 function note_use!(p::LateLowerGCFrame, S::State, @nospecialize(v::Value), uses::BitSet)
     # short circuit to avoid having to deal with vectors of constants, etc.
     v isa LLVM.Constant && return
-    if is_pointer_value(v)
+    if is_pointer(v)
         if is_special_ptr(v.value_type)
             num = number!(p, S, v)
             num < 0 && return
@@ -1226,7 +1223,7 @@ function scan_call!(p::LateLowerGCFrame, S::State, BBS::BBState, ci::Instruction
                 args = Int[]
                 for v in ci.arguments
                     v isa LLVM.Constant && continue
-                    if is_pointer_value(v)
+                    if is_pointer(v)
                         if is_special_ptr(v.value_type)
                             num = number!(p, S, v)
                             num >= 0 && push!(args, num)
@@ -1260,8 +1257,8 @@ function scan_call!(p::LateLowerGCFrame, S::State, BBS::BBState, ci::Instruction
     callee_roots = Int[]
     for v in ci.arguments
         # arguments rooted by the callee; recorded, since other values may be refined to them
-        (v isa LLVM.Constant || !is_pointer_value(v) ||
-         value_addrspace(v) != AS_CALLEE_ROOTED) && continue
+        (v isa LLVM.Constant || !is_pointer(v) ||
+         pointer_addrspace(v) != AS_CALLEE_ROOTED) && continue
         v = strip_pointer_casts(v)
         is_tracked_value(v) || continue
         num = number!(p, S, v)
@@ -1292,7 +1289,7 @@ function scan_instruction!(p::LateLowerGCFrame, S::State, BBS::BBState,
         ptr = inst.operands[1]
         if is_load_from_rooted_region(p, inst) && is_special_ptr(ptr.value_type)
             push!(refined_ptr, number!(p, S, ptr))
-        elseif p.dialect.gc_frame_ref_refinement && is_pointer_value(inst) &&
+        elseif p.dialect.gc_frame_ref_refinement && is_pointer(inst) &&
                is_special_ptr(ty) && looks_like_frame_ref(ptr)
             # loads from a jlcall argument array
             push!(refined_ptr, -1)
@@ -1326,7 +1323,7 @@ function scan_instruction!(p::LateLowerGCFrame, S::State, BBS::BBState,
         tracked = CountTrackedPointers(inst.value_type)
         if tracked.count > 0 && !tracked.derived
             # record the select definition of these values
-            refined_ptr = is_pointer_value(inst) ?
+            refined_ptr = is_pointer(inst) ?
                 [number!(p, S, inst.operands[2]), number!(p, S, inst.operands[3])] : Int[]
             maybe_note_def!(p, S, BBS, inst, refined_ptr)
             note_operand_uses!(p, S, BBS, inst)
@@ -1338,9 +1335,9 @@ function scan_instruction!(p::LateLowerGCFrame, S::State, BBS::BBState,
         tracked = CountTrackedPointers(inst.value_type)
         if tracked.count > 0 && !tracked.derived
             # record the phi definition of these values
-            refinements = is_pointer_value(inst) ? get_phi_refinements(p, inst, S) : Int[]
+            refinements = is_pointer(inst) ? get_phi_refinements(p, inst, S) : Int[]
             maybe_note_def!(p, S, BBS, inst, refinements)
-            if is_pointer_value(inst)
+            if is_pointer(inst)
                 push!(phi_numbers, number!(p, S, inst))
             else
                 append!(phi_numbers, number_all!(p, S, inst))
@@ -1853,7 +1850,7 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
             builder.debug_location = nothing
             slot_address = gc_frame_slot!(p, gcframe, alloca_slot - GC_FRAME_HEADER_SLOTS,
                                           "gc_slot_addr$(alloca_slot - GC_FRAME_HEADER_SLOTS)")
-            elem = maybe_extract_scalar(p, S, (base, is_pointer_value(base) ? -1 : i), si)
+            elem = maybe_extract_scalar(p, S, (base, is_pointer(base) ? -1 : i), si)
             @assert LLVM.value_type(elem) == p.gc.T_prjlvalue
             position_before!(builder, si; debug=false)
             store!(builder, elem, slot_address)
