@@ -88,13 +88,6 @@ Julia's pipeline brackets its stages by marker passes that do nothing, such as
 `BeforeLICM` or `AfterVectorization`, so that LLVM's instrumentation can name them
 (`-print-before=BeforeLICM`). `JuliaIR.register!` registers them under the same names.
 
-## Passes without a port
-
-Every pass of Julia's pipelines up to 1.15 is ported, so the rebuilt pipeline runs on any
-LLVM that JuliaIR supports. A pass that a newer Julia adds can be named in a recipe by
-its future port name before the port exists, with an entry in `JuliaIR.CPP_FALLBACKS`
-that makes Julia's C++ pass run in its place (only on Julia's own LLVM).
-
 ## Differences from Julia's pipeline
 
 The rebuilt pipeline prints like Julia's (as `print_pipeline` shows them), except:

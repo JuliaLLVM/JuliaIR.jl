@@ -70,11 +70,9 @@ end
 @testset "pipeline" begin
 
 @testset "structure: $(julia_element(config))" for config in configurations()
-    # with the ports, which take the place of the C++ passes (except for those in
-    # `CPP_FALLBACKS`), on any LLVM
+    # with the ports, which take the place of the C++ passes, on any LLVM
     ports = printed(JuliaIR.pipeline(; ports=true, config...))
-    @test !any(name -> occursin(Regex("\\b$name\\b"), ports),
-               setdiff(keys(JuliaIR.cpp_mapping()), values(JuliaIR.CPP_FALLBACKS)))
+    @test !any(name -> occursin(Regex("\\b$name\\b"), ports), keys(JuliaIR.cpp_mapping()))
 
     # the C++ pipeline and its rebuilt version with Julia's C++ passes, which only Julia's
     # LLVM has
@@ -125,7 +123,8 @@ end
 @testset "spelling" begin
     # where the C++ uses `VectorCombinePass(/*TryEarlyFoldsOnly=*/true)`, which prints
     # like the other one
-    scalar = JuliaIR.scalar_optimization!(FunctionPassManager(), JuliaPipeline(; ports=true))
+    p = JuliaPipeline(; ports=true)
+    scalar = JuliaIR.scalar_optimization!(FunctionPassManager(), p, JuliaIR.recipe(p))
     @test ("vector-combine<early>" in scalar.passes) == (PIPELINE_MINOR >= v"1.13")
     @test !("vector-combine" in scalar.passes)
 
@@ -140,7 +139,7 @@ end
     # (JuliaLang/julia#65388), and on release-1.14 from the build of its backport on
     function cleanup(minor, level; julia=minor)
         p = JuliaPipeline(minor, julia, level, true, PIPELINE_OPTIONS)
-        passes = JuliaIR.loop_optimization!(FunctionPassManager(), p).passes
+        passes = JuliaIR.loop_optimization!(FunctionPassManager(), p, JuliaIR.recipe(p)).passes
         return filter(pass -> !occursin(r"^(loop|Before|After)", pass), passes)
     end
     simplifycfg = string(JuliaIR.basic_simplifycfg())

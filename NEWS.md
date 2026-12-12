@@ -13,6 +13,9 @@
   pipelines always run the ports. To run Julia's own passes, use LLVM's `opt` with
   `--load-pass-plugin=libjulia-codegen`. Running the C++ passes in-process
   (`Pass(...; ports=false)`, `register!` and `CPP_PASSES`) remains.
+- Breaking: the experimental `(pm, p::JuliaPipeline)` methods of the stages of the
+  rebuilt pipeline (`early_simplification!` and the others) are removed; build the whole
+  pipeline with `JuliaIR.build_pipeline!`.
 
 ## v0.1.4
 
