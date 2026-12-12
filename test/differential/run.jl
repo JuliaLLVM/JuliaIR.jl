@@ -12,7 +12,6 @@
 # Options:
 #   --pass NAME        only this pass (Julia's name; repeatable)
 #   --out DIR          where results, diffs and the worker log go (default: a temp dir)
-#   --exceptions FILE  the recorded differences (default: exceptions.toml next to this file)
 #   --timeout SECONDS  how long one pass may run on one module (default 300)
 #   --quiet            don't print the diffs of unexplained differences
 #   --report           only report the results of an earlier run in --out (e.g. after
@@ -33,7 +32,6 @@ include("passes.jl")
 Base.@kwdef mutable struct Options
     passes::Vector{String} = String[]
     out::String = ""
-    exceptions::String = joinpath(@__DIR__, "exceptions.toml")
     timeout::Float64 = 300
     quiet::Bool = false
     report::Bool = false
@@ -55,8 +53,6 @@ function parse_args(args)
             push!(opts.passes, value!())
         elseif arg == "--out"
             opts.out = value!()
-        elseif arg == "--exceptions"
-            opts.exceptions = value!()
         elseif arg == "--timeout"
             opts.timeout = parse(Float64, value!())
         elseif arg == "--quiet"
@@ -976,7 +972,7 @@ end
 
 function report(opts::Options, jobs, skipped)
     paths = Paths(opts.out)
-    exceptions = load_exceptions(opts.exceptions)
+    exceptions = load_exceptions(joinpath(@__DIR__, "exceptions.toml"))
     used = falses(length(exceptions))
     results = Dict{String,Vector{SubString{String}}}()
     for line in eachline(paths.results)
@@ -1040,8 +1036,10 @@ function report(opts::Options, jobs, skipped)
         used[i] && continue
         # (inherited exceptions need not apply to the passes that inherit them)
         any(job -> e.pass == job.spec.name && applies(e, job), jobs) || continue
-        println("unused exception for $(e.pass): input $(e.glob), ",
-                e.action === :accept ? "accept" : "lines", " '$(e.lines.pattern)'")
+        what = e.action === :canonicalize ? "canonicalize '$(e.replacement)'" :
+               e.action === :accept ? "accept '$(e.lines.pattern)'" :
+               "lines '$(e.lines.pattern)'"
+        println("unused exception for $(e.pass): input $(e.glob), $what")
     end
     if !isempty(findings)
         println("\n$(length(findings)) unexplained difference(s):")

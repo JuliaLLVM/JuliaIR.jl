@@ -445,7 +445,7 @@ function lower_ptls!(mod::LLVM.Module, am, opts::PassOptions)
         for name in (PGCSTACK_GETTER, PGCSTACK_GETTER_OR_NEW)]
     all(g -> g[2] === nothing, getters) && return PreservedAnalyses(AllAnalyses)
     @dispose builder=IRBuilder() begin
-        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod))
+        gc = GCCodegen(dialect, mod, builder, runtime_layout(opts))
         p = LowerPTLS(mod, dialect, imaging, tls_getters, effective_triple(mod), builder, gc,
                       nothing, nothing, Dict{String,LLVM.GlobalVariable}(), false)
         calls = check_lower_ptls(p, getters)

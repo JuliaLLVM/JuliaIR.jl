@@ -146,20 +146,13 @@ struct Recipe{minor} end
 
 recipe(p::JuliaPipeline) = Recipe{Int(p.minor.minor)}()
 
-# Ports of Julia's passes that this package doesn't define yet, by the ports' names, which
-# the recipes use, to the names of Julia's C++ passes that run in their place (only
-# available on Julia's own LLVM). Every pass of the pipelines up to Julia 1.15 is ported;
-# a pass that a newer Julia adds can be named here until its port lands.
-const CPP_FALLBACKS = Dict{String,String}()
-
 # The pipeline text of one of Julia's passes, by the name of its port, with options
 # written like in Julia's pipeline (which are the same for the ports): the port, or
-# Julia's C++ pass when the pipeline doesn't use the ports or the port doesn't exist yet.
+# Julia's C++ pass when the pipeline doesn't use the ports.
 function julia_pass(p::JuliaPipeline, name::String; options...)
     i = findfirst(def -> def.name == name, PASSES)
-    cpp = i === nothing ? get(CPP_FALLBACKS, name, nothing) : PASSES[i].cpp_name
-    cpp === nothing && error("$name is neither a pass of this package nor one of its fallbacks")
-    pass = p.ports && i !== nothing ? name : cpp
+    i === nothing && error("$name is not a pass of this package")
+    pass = p.ports ? name : PASSES[i].cpp_name
     isempty(options) && return pass
     opts = [v ? string(k) : "no-$k" for (k, v) in pairs(options)]
     return pass * "<" * join(opts, ";") * ">"
@@ -285,11 +278,6 @@ for the keyword arguments) to a module pass manager or a pass builder `pm`, whic
 this package's passes to be registered (see [`JuliaIR.register!`](@ref)). Some passes'
 options depend on the LLVM version: the pipeline is built for the current library, so
 select the library that it will run with (see `LLVM.library!`).
-
-The pipeline is built in stages, which are available on their own (an experimental API):
-`early_simplification!`, `early_optimization!`, `intrinsic_lowering!` and `cleanup!` add
-to a module pass manager, `loop_optimization!`, `scalar_optimization!` and
-`vectorization!` to a function pass manager, each `(pm, p::JuliaPipeline)`.
 """
 function build_pipeline!(pm, p::JuliaPipeline, r::Recipe=recipe(p))
     add!(pm, "BeforeOptimization")
@@ -309,11 +297,6 @@ function build_pipeline!(pm, p::JuliaPipeline, r::Recipe=recipe(p))
 end
 
 build_pipeline!(pm; kwargs...) = build_pipeline!(pm, JuliaPipeline(; kwargs...))
-
-for stage in (:early_simplification!, :early_optimization!, :loop_optimization!,
-              :scalar_optimization!, :vectorization!, :intrinsic_lowering!, :cleanup!)
-    @eval $stage(pm, p::JuliaPipeline) = $stage(pm, p, recipe(p))
-end
 
 """
     JuliaIR.pipeline(p::JuliaPipeline) -> String

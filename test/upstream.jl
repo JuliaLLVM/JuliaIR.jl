@@ -72,9 +72,7 @@ end
     @test_throws HarnessError classify_run(run("opt -frobnicate -S %s"))
 
     # standalone execution: lines that need Julia's C++ passes are skipped, those of the ports run
-    # Julia's pipeline is rebuilt from the ports (lines with C++ passes in
-    # `CPP_FALLBACKS` would be skipped)
-    @test isempty(JuliaIR.CPP_FALLBACKS)
+    # Julia's pipeline is rebuilt from the ports
     st, why, pipelines = classify_run(run("opt -passes='RemoveNI,julia<level=2>' -S %s"); standalone=true)
     @test st == :run
     @test startswith(only(pipelines), "jl-remove-ni,BeforeOptimization,")

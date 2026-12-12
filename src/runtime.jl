@@ -4,32 +4,33 @@
 # passes, which compile them in from Julia's headers, the ports take them from the
 # running Julia, whose IR they process; see docs/src/runtime.md.
 
-# The facts, with a description for error messages and documentation. Each can be given
-# explicitly as a pass option (e.g. `handler-size=264`).
+# The facts: the probe that reads each from the running Julia (see `run_probe`), and a
+# description for error messages and documentation. Each can be given explicitly as a pass
+# option (e.g. `handler-size=264`).
 const RUNTIME_FACTS = (
-    task_gcstack = "the offset of `gcstack` in `jl_task_t`",
-    task_ptls = "the offset of `ptls` in `jl_task_t`",
-    task_eh = "the offset of `eh` in `jl_task_t`",
-    task_reset_ctx = "the offset of `reset_ctx` in `jl_task_t`",
-    tls_safepoint = "the offset of `safepoint` in `jl_tls_states_t`",
-    tls_gc_state = "the offset of `gc_state` in `jl_tls_states_t`",
-    handler_size = "the size of an exception handler (`jl_handler_t`)",
-    handler_align = "the alignment of an exception handler's stack buffer (`jl_handler_t`)",
-    setjmp = "the name of the runtime's `setjmp` (`jl_setjmp_name`)",
-    reset_ctx_size = "the size of a reset context (`jl_reset_ctx_t`)",
-    reset_ctx_align = "the alignment of a reset context (`jl_reset_ctx_t`)",
-    reset_ctx_gcstack = "the offset of `gcstack` in `jl_reset_ctx_t`",
-    reset_ctx_eh = "the offset of `eh` in `jl_reset_ctx_t`",
-    reset_ctx_mctx = "the offset of `mctx` in `jl_reset_ctx_t`",
-    tls_elf_support = "whether the runtime accesses thread-local storage with ELF TLS (`jl_tls_elf_support`)",
-    tls_offset = "the offset of the GC stack's thread-local variable from the thread pointer, or -1 if code can't address it (`jl_tls_offset`)",
-    pgcstack_getter = "the address of the function that returns the GC stack (from `jl_pgcstack_getkey`)",
-    pgcstack_key = "the key of the GC stack's thread-local variable (from `jl_pgcstack_getkey`)",
-    smalltag_shift = "the position of `smalltag` in the `flags` of a `jl_datatype_t`",
-    max_small_tag = "the number of small type tags (`jl_max_tags`)",
-    task_world_age = "the offset of `world_age` in `jl_task_t`",
-    cfunction_cache = "where the call site of a `@cfunction` caches its entry point and world (`:arguments` or `:cfuncdata`)",
-    cfuncdata_size = "the size of the call-site data of a `@cfunction` (`cfuncdata_t`)",
+    task_gcstack = (probe=:task_offsets, what="the offset of `gcstack` in `jl_task_t`"),
+    task_ptls = (probe=:task_offsets, what="the offset of `ptls` in `jl_task_t`"),
+    task_eh = (probe=:task, what="the offset of `eh` in `jl_task_t`"),
+    task_reset_ctx = (probe=:cancel, what="the offset of `reset_ctx` in `jl_task_t`"),
+    tls_safepoint = (probe=:safepoint, what="the offset of `safepoint` in `jl_tls_states_t`"),
+    tls_gc_state = (probe=:gc_state, what="the offset of `gc_state` in `jl_tls_states_t`"),
+    handler_size = (probe=:handler, what="the size of an exception handler (`jl_handler_t`)"),
+    handler_align = (probe=:handler, what="the alignment of an exception handler's stack buffer (`jl_handler_t`)"),
+    setjmp = (probe=:handler, what="the name of the runtime's `setjmp` (`jl_setjmp_name`)"),
+    reset_ctx_size = (probe=:cancel, what="the size of a reset context (`jl_reset_ctx_t`)"),
+    reset_ctx_align = (probe=:cancel, what="the alignment of a reset context (`jl_reset_ctx_t`)"),
+    reset_ctx_gcstack = (probe=:cancel, what="the offset of `gcstack` in `jl_reset_ctx_t`"),
+    reset_ctx_eh = (probe=:cancel, what="the offset of `eh` in `jl_reset_ctx_t`"),
+    reset_ctx_mctx = (probe=:cancel, what="the offset of `mctx` in `jl_reset_ctx_t`"),
+    tls_elf_support = (probe=:tls, what="whether the runtime accesses thread-local storage with ELF TLS (`jl_tls_elf_support`)"),
+    tls_offset = (probe=:tls, what="the offset of the GC stack's thread-local variable from the thread pointer, or -1 if code can't address it (`jl_tls_offset`)"),
+    pgcstack_getter = (probe=:pgcstack_getkey, what="the address of the function that returns the GC stack (from `jl_pgcstack_getkey`)"),
+    pgcstack_key = (probe=:pgcstack_getkey, what="the key of the GC stack's thread-local variable (from `jl_pgcstack_getkey`)"),
+    smalltag_shift = (probe=:smalltag, what="the position of `smalltag` in the `flags` of a `jl_datatype_t`"),
+    max_small_tag = (probe=:smalltag, what="the number of small type tags (`jl_max_tags`)"),
+    task_world_age = (probe=:world_age, what="the offset of `world_age` in `jl_task_t`"),
+    cfunction_cache = (probe=:cfunction, what="where the call site of a `@cfunction` caches its entry point and world (`:arguments` or `:cfuncdata`)"),
+    cfuncdata_size = (probe=:cfunction, what="the size of the call-site data of a `@cfunction` (`cfuncdata_t`)"),
 )
 
 # the declaration of the option that gives a fact explicitly (`nothing` when it isn't)
@@ -102,7 +103,7 @@ function runtime_fact(rt::RuntimeFacts, name::Symbol)
     given === nothing || return given
     dialect = getfield(rt, :dialect)
     julia = "Julia $(dialect.minor.major).$(dialect.minor.minor)"
-    what = "$(RUNTIME_FACTS[name]) (`$name`) of $julia's runtime"
+    what = "$(RUNTIME_FACTS[name].what) (`$name`) of $julia's runtime"
     option = "; give it with the pass option $(option_key(name))"
     if dialect.minor != dialect_minor(VERSION)
         throw(RuntimeError("$what is only known when running on $julia, not on $(running_julia())$option"))
@@ -111,10 +112,10 @@ function runtime_fact(rt::RuntimeFacts, name::Symbol)
 end
 
 """
-    JuliaIR.runtime_layout(dialect::Dialect, mod::LLVM.Module; facts...)
-    JuliaIR.runtime_layout(opts::PassOptions, mod::LLVM.Module)
+    JuliaIR.runtime_layout(dialect::Dialect; facts...)
+    JuliaIR.runtime_layout(opts::PassOptions)
 
-The facts about the runtime of Julia `dialect` that passes processing `mod` need, as a
+The facts about the runtime of Julia `dialect` that passes need, as a
 [`JuliaIR.RuntimeFacts`](@ref) whose properties are the facts:
 
 - the layout of a task (`task_gcstack`, `task_ptls`, `task_eh` and, from Julia 1.15
@@ -140,13 +141,13 @@ The facts about the runtime of Julia `dialect` that passes processing `mod` need
 A fact is resolved when it is read, in order: from the keyword argument (pass option) of
 the same name, which gives it explicitly; from the running Julia, if `dialect` is its
 own; otherwise a [`JuliaIR.RuntimeError`](@ref) that names the fact and the option. Like
-Julia's own passes, the running Julia's facts are used whatever target `mod` is for
+Julia's own passes, the running Julia's facts are used whatever target the IR is for
 (IR for targets without Julia's runtime, like GPUs, doesn't need them).
 
 With `PassOptions`, the facts given explicitly come from the pass's options (see
 [`JuliaIR.runtime_options`](@ref)).
 """
-function runtime_layout(dialect::Dialect, mod::LLVM.Module; facts...)
+function runtime_layout(dialect::Dialect; facts...)
     # (of a fixed type, rather than of the facts' values, which differ between pipelines)
     given = Pair{Symbol,Any}[]
     for (k, v) in pairs(facts)
@@ -156,36 +157,26 @@ function runtime_layout(dialect::Dialect, mod::LLVM.Module; facts...)
     return RuntimeFacts(dialect, (; given...))
 end
 
-function runtime_layout(opts::PassOptions, mod::LLVM.Module)
+function runtime_layout(opts::PassOptions)
     # (with the types of the options, as declared, rather than of their values)
     facts = opts.extra[filter(k -> haskey(RUNTIME_FACTS, k), keys(opts.extra))]
-    return runtime_layout(opts.dialect, mod; facts...)
+    return runtime_layout(opts.dialect; facts...)
 end
 
 """
-    JuliaIR.runtime_fact(dialect::Dialect, mod::LLVM.Module, name::Symbol; facts...)
+    JuliaIR.runtime_fact(dialect::Dialect, name::Symbol; facts...)
 
 One fact of [`JuliaIR.runtime_layout`](@ref).
 """
-runtime_fact(dialect::Dialect, mod::LLVM.Module, name::Symbol; kwargs...) =
-    getproperty(runtime_layout(dialect, mod; kwargs...), name)
+runtime_fact(dialect::Dialect, name::Symbol; kwargs...) =
+    getproperty(runtime_layout(dialect; kwargs...), name)
 
 ## the running Julia's facts
 
-# Each fact comes from one probe, run once per process when one of its facts is first
-# needed: the runtime's own structures and exported functions where possible, and the
-# code that Julia's code generator and C++ passes emit for a small function otherwise.
-const FACT_PROBES = (
-    task_gcstack = :task_offsets, task_ptls = :task_offsets, task_eh = :task,
-    task_reset_ctx = :cancel, tls_safepoint = :safepoint, tls_gc_state = :gc_state,
-    handler_size = :handler, handler_align = :handler, setjmp = :handler,
-    reset_ctx_size = :cancel, reset_ctx_align = :cancel,
-    reset_ctx_gcstack = :cancel, reset_ctx_eh = :cancel, reset_ctx_mctx = :cancel,
-    tls_elf_support = :tls, tls_offset = :tls,
-    pgcstack_getter = :pgcstack_getkey, pgcstack_key = :pgcstack_getkey,
-    smalltag_shift = :smalltag, max_small_tag = :smalltag,
-    task_world_age = :world_age, cfunction_cache = :cfunction, cfuncdata_size = :cfunction,
-)
+# Each fact comes from one probe (`RUNTIME_FACTS`), run once per process when one of its
+# facts is first needed: the runtime's own structures and exported functions where
+# possible, and the code that Julia's code generator and C++ passes emit for a small
+# function otherwise.
 
 # probe => its facts (a NamedTuple, `nothing` for facts the running Julia doesn't have)
 # or the RuntimeError it threw
@@ -209,13 +200,13 @@ end
 
 function native_fact(name::Symbol, option::String)
     value = try
-        getproperty(native_probe(FACT_PROBES[name]), name)
+        getproperty(native_probe(RUNTIME_FACTS[name].probe), name)
     catch err
         err isa RuntimeError || rethrow()
-        throw(RuntimeError("cannot read $(RUNTIME_FACTS[name]) (`$name`) from the running $(running_julia()): $(err.msg)$option"))
+        throw(RuntimeError("cannot read $(RUNTIME_FACTS[name].what) (`$name`) from the running $(running_julia()): $(err.msg)$option"))
     end
     value === nothing &&
-        throw(RuntimeError("$(RUNTIME_FACTS[name]) (`$name`) doesn't exist in the runtime of the running $(running_julia())$option"))
+        throw(RuntimeError("$(RUNTIME_FACTS[name].what) (`$name`) doesn't exist in the runtime of the running $(running_julia())$option"))
     return value
 end
 

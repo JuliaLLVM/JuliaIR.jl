@@ -958,15 +958,13 @@ end
     else
         @testset "runtime facts" begin
             # the running Julia's, whatever the target
-            @dispose ctx=Context(; opaque_pointers=true) mod=LLVM.Module("m") begin
-                rt = JuliaIR.runtime_layout(JuliaIR.Dialect(VERSION), mod)
-                for triple in ("", LLVM.default_triple(), "amdgcn-amd-amdhsa")
-                    out = lower(triple)
-                    @test occursin("alloca i8, i32 $(rt.handler_size), align 16", out)
-                    # Windows Julia's default triple, `x86_64-w64-mingw32`, isn't
-                    # normalized, so the C++ pass passes a savemask there too
-                    @test occursin("call i32 @$(rt.setjmp)(ptr %1, i32 0)", out)
-                end
+            rt = JuliaIR.runtime_layout(JuliaIR.Dialect(VERSION))
+            for triple in ("", LLVM.default_triple(), "amdgcn-amd-amdhsa")
+                out = lower(triple)
+                @test occursin("alloca i8, i32 $(rt.handler_size), align 16", out)
+                # Windows Julia's default triple, `x86_64-w64-mingw32`, isn't
+                # normalized, so the C++ pass passes a savemask there too
+                @test occursin("call i32 @$(rt.setjmp)(ptr %1, i32 0)", out)
             end
 
             # explicit facts win
@@ -1421,7 +1419,7 @@ end
 
         # without options, the running Julia's facts
         @dispose ctx=Context(; opaque_pointers=true) mod=parse(LLVM.Module, ir) begin
-            rt = JuliaIR.runtime_layout(dialect, mod)
+            rt = JuliaIR.runtime_layout(dialect)
             lower(mod, "point")
             str = string(mod.functions["point"])
             @test occursin("alloca [$(rt.reset_ctx_size) x i8], align $(rt.reset_ctx_align)", str)

@@ -123,25 +123,11 @@ struct Dialect
     mv_autoinit::Bool
 
     # allocations
-    "Whether `julia.gc_alloc_obj` calls carry `allockind` and return alignment
-    attributes at the call site (instead of only on the declaration)."
-    alloc_callsite_attrs::Bool
-    "Whether allocations carry the `julia.gc_alloc_ptr_offsets` and
-    `julia.gc_alloc_zeroinit` operand bundles (Julia 1.13.4 and later; the passes also
-    accept 1.13's allocations without them)."
-    alloc_bundles::Bool
     "Whether the code generator allocates every new `GenericMemory` with
     `julia.gc_alloc_memory(task, nbytes, type, length, zeroinit)` (Julia 1.14 and later),
     which AllocOpt can remove or move to the stack and LateLowerGCFrame expands, rather than
     with `julia.gc_alloc_obj` or a call of `jl_alloc_genericmemory_unchecked`."
     has_gc_alloc_memory::Bool
-
-    # operand bundles
-    "Whether calls carry `gc-transition` operand bundles."
-    has_gc_transition_bundle::Bool
-    "Whether calls carry `julia.gc_alloc_zeroinit_indirect` operand bundles (Julia 1.13.4
-    and later, like `alloc_bundles`)."
-    has_zeroinit_indirect_bundle::Bool
 
     # metadata
     "The TBAA type names whose access tags LateLowerGC's cleanup makes mutable."
@@ -349,11 +335,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         mv_bf16 = minor >= v"1.11",
         mv_tables = minor == v"1.10" ? :offsets : :pointers,
         mv_autoinit = minor >= v"1.12",
-        alloc_callsite_attrs = minor >= v"1.11",
-        alloc_bundles = minor >= v"1.13",
         has_gc_alloc_memory = minor >= v"1.14",
-        has_gc_transition_bundle = minor >= v"1.12",
-        has_zeroinit_indirect_bundle = minor >= v"1.13",
         tbaa_downgrade,
         fp16_rule,
         gc_rooted_loads = minor >= v"1.14" ? :regions : :tbaa,

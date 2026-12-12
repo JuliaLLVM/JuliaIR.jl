@@ -9,19 +9,29 @@ const AS_CALLEE_ROOTED = 12
 const AS_LOADED = 13
 
 # The functions of Julia's dialect that a module declares (`JuliaPassContext` in C++);
-# `nothing` for those it doesn't use.
+# `nothing` for those it doesn't declare, or that don't exist in the dialect. A pass that
+# declares one of them looks them up again.
 struct JuliaFunctions
-    alloc_obj::Union{Nothing,LLVM.Function}
-    alloc_memory::Union{Nothing,LLVM.Function}
-    typeof::Union{Nothing,LLVM.Function}
+    pgcstack_getter::Union{Nothing,LLVM.Function}
+    adoptthread::Union{Nothing,LLVM.Function}
+    gcroot_flush::Union{Nothing,LLVM.Function}
     gc_preserve_begin::Union{Nothing,LLVM.Function}
     gc_preserve_end::Union{Nothing,LLVM.Function}
     pointer_from_objref::Union{Nothing,LLVM.Function}
     pointer_to_objref::Union{Nothing,LLVM.Function}
     gc_loaded::Union{Nothing,LLVM.Function}
+    alloc_obj::Union{Nothing,LLVM.Function}
+    alloc_memory::Union{Nothing,LLVM.Function}
+    typeof::Union{Nothing,LLVM.Function}
+    blackbox::Union{Nothing,LLVM.Function}
     # all write barriers, and the field barriers whose even arguments are written slots
     write_barriers::Vector{LLVM.Function}
     field_write_barriers::Vector{LLVM.Function}
+    pop_handler_noexcept::Union{Nothing,LLVM.Function}
+    call::Union{Nothing,LLVM.Function}
+    call2::Union{Nothing,LLVM.Function}
+    call3::Union{Nothing,LLVM.Function}
+    cancellation_point::Union{Nothing,LLVM.Function}
 end
 
 function JuliaFunctions(mod::LLVM.Module, dialect::Dialect)
@@ -29,23 +39,28 @@ function JuliaFunctions(mod::LLVM.Module, dialect::Dialect)
     lookup(name) = get(fs, name, nothing)
     barriers = LLVM.Function[f for f in lookup.(dialect.write_barriers) if f !== nothing]
     field_barriers = filter(f -> startswith(f.name, "julia.field_write_barrier"), barriers)
-    return JuliaFunctions(lookup("julia.gc_alloc_obj"),
-                          dialect.has_gc_alloc_memory ? lookup("julia.gc_alloc_memory") : nothing,
-                          lookup("julia.typeof"),
-                          lookup("llvm.julia.gc_preserve_begin"),
+    return JuliaFunctions(lookup("julia.get_pgcstack"), lookup("julia.get_pgcstack_or_new"),
+                          lookup("julia.gcroot_flush"), lookup("llvm.julia.gc_preserve_begin"),
                           lookup("llvm.julia.gc_preserve_end"),
                           lookup("julia.pointer_from_objref"),
                           dialect.has_pointer_to_objref ?
                               lookup("julia.pointer_to_objref") : nothing,
                           dialect.has_gc_loaded ? lookup("julia.gc_loaded") : nothing,
-                          barriers, field_barriers)
+                          lookup("julia.gc_alloc_obj"),
+                          dialect.has_gc_alloc_memory ? lookup("julia.gc_alloc_memory") : nothing,
+                          lookup("julia.typeof"), lookup("julia.blackbox"),
+                          barriers, field_barriers,
+                          lookup("ijl_pop_handler_noexcept"), lookup("julia.call"),
+                          lookup("julia.call2"),
+                          dialect.has_call3 ? lookup("julia.call3") : nothing,
+                          dialect.has_cancellation_lowering ?
+                              lookup("julia.cancellation_point") : nothing)
 end
 
-# whether `callee` is one of the write barriers of `fns` (the functions that a pass looks
-# up: `JuliaFunctions`, or late GC lowering's `GCFunctions`)
-is_write_barrier(fns, @nospecialize(callee)) =
+# whether `callee` is one of the write barriers of `fns`
+is_write_barrier(fns::JuliaFunctions, @nospecialize(callee)) =
     callee isa LLVM.Function && callee in fns.write_barriers
-is_field_write_barrier(fns, @nospecialize(callee)) =
+is_field_write_barrier(fns::JuliaFunctions, @nospecialize(callee)) =
     callee isa LLVM.Function && callee in fns.field_write_barriers
 
 # the first operand of a field write barrier that is a slot; the next slots follow every
