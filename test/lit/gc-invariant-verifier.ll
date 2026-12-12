@@ -11,11 +11,10 @@
 ; RUN: opt -passes='function(jl-gc-invariant-verifier)' -S %t/gep.ll -o /dev/null
 ; RUN: not --crash opt -passes='function(jl-gc-invariant-verifier<strong>)' -S %t/gep.ll 2>&1 | FileCheck %s --check-prefix=GEP
 
-; vectors of pointers are checked from Julia 1.12 on
-; RUN: %if julia-1.10 || julia-1.11 %{ opt -passes='function(jl-gc-invariant-verifier)' -S %t/vector.ll -o /dev/null %}
-; RUN: %if julia-ge-1.12 %{ not --crash opt -passes='function(jl-gc-invariant-verifier)' -S %t/vector.ll 2>&1 | FileCheck %s --check-prefix=VECTOR %}
-; RUN: %if julia-1.10 || julia-1.11 %{ opt -passes='function(jl-gc-invariant-verifier)' -S %t/scalable.ll -o /dev/null %}
-; RUN: %if julia-ge-1.12 %{ not --crash opt -passes='function(jl-gc-invariant-verifier)' -S %t/scalable.ll 2>&1 | FileCheck %s --check-prefix=SCALABLE %}
+; vectors of pointers are checked too, as from Julia 1.12 on (the C++ pass of 1.10 and
+; 1.11 skips them, or crashes on them in address space casts)
+; RUN: not --crash opt -passes='function(jl-gc-invariant-verifier)' -S %t/vector.ll 2>&1 | FileCheck %s --check-prefix=VECTOR
+; RUN: not --crash opt -passes='function(jl-gc-invariant-verifier)' -S %t/scalable.ll 2>&1 | FileCheck %s --check-prefix=SCALABLE
 
 ; jlcall arguments: on Julia 1.10, the function (in address space 0) and tracked
 ; arguments; from 1.11 on, the variadic arguments after the fixed ones

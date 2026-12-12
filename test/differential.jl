@@ -107,6 +107,25 @@ end
     @test canonical_frame_push(volatile)[2] == "  %2 = load volatile ptr, ptr %0, align 8"
 end
 
+@testset "thread pointer inbounds" begin
+    port = ["define ptr @f() {",
+            "  %1 = call ptr asm \"movq %fs:0, \$0\", \"=r\"()",
+            "  %2 = getelementptr inbounds i8, ptr %1, i64 -8",
+            "  %3 = getelementptr inbounds i8, ptr %2, i64 8",
+            "  ret ptr %3", "}"]
+    cpp = [port[1:2]; "  %2 = getelementptr i8, ptr %1, i64 -8"; port[4:end]]
+    @test without_thread_pointer_inbounds(port) == cpp
+    @test without_thread_pointer_inbounds(cpp) == cpp
+    # only GEPs of the thread pointer, and only in its function
+    other = [port[1]; "  %1 = load ptr, ptr @p, align 8"; port[3:end]]
+    @test without_thread_pointer_inbounds(other) == other
+    asm = [port[1]; "  %1 = call ptr asm \"lea x, \$0\", \"=r\"()"; port[3:end]]
+    @test without_thread_pointer_inbounds(asm) == asm
+    next = [port; "define ptr @g(ptr %0) {"; "  %1 = getelementptr inbounds i8, ptr %0, i64 -8";
+            "  ret ptr %1"; "}"]
+    @test without_thread_pointer_inbounds(next)[8] == next[8]
+end
+
 @testset "GC frame zero alignment" begin
     original = ["  %2 = alloca [20 x ptr], align 64",
                 "  call void @llvm.memset.p0.i64(ptr align 16 %2, i8 0, i64 160, i1 true)"]

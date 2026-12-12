@@ -2,8 +2,8 @@
 # `contract` too, so that the back-end can fuse the two into a multiply-add. Port of
 # Julia's `src/llvm-muladd.cpp`, which is the same in 1.10 and 1.11. Julia 1.12 removed
 # the pass (JuliaLang/julia#55802; LowerSIMDLoop marks the multiplications feeding
-# reductions instead, `Dialect.simdloop_check_combine`), so for later dialects the port
-# does nothing. The pass reads no target information: whether to fuse is left to the
+# reductions instead, which the port does on every version), so for later dialects the
+# port does nothing. The pass reads no target information: whether to fuse is left to the
 # back-end.
 
 # Mark `op` as `contract` if it is an `fmul` that only feeds the addition; return whether

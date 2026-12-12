@@ -70,7 +70,7 @@ The differences between versions are fields of `JuliaIR.Dialect`:
 | Behaviour | 1.10 | 1.11 | 1.12 | 1.13 | 1.14 and later |
 |-----------|------|------|------|------|--------|
 | the GC stack argument (`ptls_stack_argument`) | `swiftself` | `swiftself` | `swiftself` | `"gcstack"` | `"gcstack"` |
-| `inbounds` thread-pointer GEP, RISC-V thread pointer (`ptls_tp_inbounds`) | no | no | yes | yes | yes |
+| RISC-V's thread pointer (`ptls_riscv_tp`) | no | no | yes | yes | yes |
 | thread adoption (`ptls_adopt_thread`) | `ijl_adopt_thread` | `ijl_adopt_thread` | `ijl_autoinit_and_adopt_thread` | same | same |
 | the image's TLS offset (`ptls_image_offset_slot`) | `jl_tls_offset` | same | same | same | `jl_image_tls_offset` |
 | the JIT getter (`ptls_jit_getter`) | address | address | address | address | `jl_get_pgcstack_resolved` (1.14); the runtime's variables, like imaging mode (1.15) |
@@ -86,6 +86,9 @@ The differences between versions are fields of `JuliaIR.Dialect`:
   while the thread runs (to suspend and resume it), so the plain load of the C++ of 1.11
   and 1.12 is a data race. Julia 1.10 changes it only when handling a fatal signal; the
   port loads it the same way there.
+- The GEP that adds the TLS offset to the thread pointer is `inbounds`, as from Julia 1.12
+  on (JuliaLang/julia#55682); the C++ of 1.10 and 1.11 leaves it out. The flag only tells
+  LLVM what the runtime already guarantees, so the port sets it on every version.
 - From Julia 1.11 on, the GC stack argument that replaces a getter call takes the call's
   name. Nothing looks the name up, so the port does this on every version.
 - Julia 1.12's C++ pass skips the entry safepoint exactly when it is needed (when a thread

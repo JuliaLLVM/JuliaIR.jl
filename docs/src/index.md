@@ -193,7 +193,13 @@ Differences with Julia's C++ passes:
   with one is an escape (#61131). Like 1.13's, the port also makes the `cmpxchg` and
   `atomicrmw` it moves to the slots of a split allocation non-atomic. So for 1.10 to
   1.12 IR the port removes or splits allocations that the C++ pass of those versions
-  keeps. The layout and initialization of stack memory follow the Julia version.
+  keeps. The stack memory that replaces an allocation is laid out in alignment-sized
+  integer chunks, aligned like the allocation but at least to 16 bytes (Julia 1.12.5,
+  JuliaLang/julia#60699: SROA splits it into aligned pieces; for the allocations of
+  Julia 1.10, which carry no alignment, also like the accesses to them), and zeroed with a `memset`
+  unless the allocation is marked uninitialized (Julia 1.11, #52169, which removed
+  undefined behavior from reading the bits of a new object that `new` left undefined;
+  with a `memset` since 1.12, #55879).
   For PropagateJuliaAddrspaces, lifting into the common address space of the leaves
   instead of the alloca address space (Julia 1.14), and not walking the uses of
   constant data (Julia 1.14).
@@ -237,9 +243,15 @@ Differences with Julia's C++ passes:
   instead of printing them and aborting (`jlopt` prints the error and aborts, like
   `opt`). It reads the address space of vectors of pointers from their elements on
   every Julia version (the C++ pass of Julia 1.10 and 1.11 assumes scalar pointers in
-  address space casts), and names `ptrtoint` violations as Julia 1.14 does.
+  address space casts), checks vectors of pointers like pointers on every version, as
+  from Julia 1.12 on (JuliaLang/julia#54113; the C++ pass of 1.10 and 1.11 skips them in
+  stores, returns and GEPs, and crashes on an address space cast of them), and names `ptrtoint` violations as Julia 1.14 does.
 - CombineMulAdd only exists in Julia 1.10 and 1.11; for the IR of later versions it does
-  nothing.
+  nothing. LowerSIMDLoop marks the `fmul` that feeds an addition of a reduction
+  `contract` on every version, as from Julia 1.12 on, which moved this from CombineMulAdd
+  to LowerSIMDLoop (JuliaLang/julia#55802); for the IR of 1.10 and 1.11, CombineMulAdd
+  marks it later in the pipeline, at levels 2 and 3, where the multiply still only feeds
+  the addition.
 - LowerExcHandlers declares the runtime functions and lifetime intrinsics only in
   modules where it lowers handlers (the C++ pass declares them, and reports a change, for
   every function of a module that declares `julia.except_enter`, which also lets the

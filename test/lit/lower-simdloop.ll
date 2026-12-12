@@ -1,12 +1,12 @@
 ; LowerSIMDLoop removes the `julia.simdloop`/`julia.ivdep` markers from loop IDs, tags the
 ; memory accesses of ivdep loops as parallel, and allows reassociating and contracting
-; floating-point reductions of simd loops. From Julia 1.12 on, it also marks the `fmul`
-; that only feeds an addition of a reduction as `contract`.
+; floating-point reductions of simd loops. It also marks the `fmul` that only feeds an
+; addition of a reduction as `contract`, as from Julia 1.12 on.
 
-; RUN: opt -passes='loop(LowerSIMDLoop)' -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
-; RUN: opt -passes=LowerSIMDLoop -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
-; RUN: opt -passes='function(loop-mssa(LowerSIMDLoop))' -verify-memoryssa -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
-; RUN: opt -passes=jl-lower-simdloop -S %s | FileCheck %s --check-prefixes=CHECK,%if julia-ge-1.12 %{COMBINE%} %else %{NOCOMBINE%}
+; RUN: opt -passes='loop(LowerSIMDLoop)' -S %s | FileCheck %s
+; RUN: opt -passes=LowerSIMDLoop -S %s | FileCheck %s
+; RUN: opt -passes='function(loop-mssa(LowerSIMDLoop))' -verify-memoryssa -S %s | FileCheck %s
+; RUN: opt -passes=jl-lower-simdloop -S %s | FileCheck %s
 ; RUN: opt -passes='function(loop-mssa(LowerSIMDLoop),print<memoryssa>)' -S %s -o /dev/null 2>&1 | FileCheck %s --check-prefix=MSSA
 
 ; the port ran once per loop, except in the optnone function
@@ -59,8 +59,7 @@ exit:
 ; a simd loop (no ivdep) gets no access tags
 ; CHECK-LABEL: @fadd_reduction(
 ; CHECK: %v = load double, ptr %p, align 8{{$}}
-; NOCOMBINE-NEXT: %m = fmul double %v, %v
-; COMBINE-NEXT: %m = fmul contract double %v, %v
+; CHECK-NEXT: %m = fmul contract double %v, %v
 ; CHECK-NEXT: %acc.next = fadd reassoc contract double %acc, %m
 ; CHECK: br i1 %done, label %exit, label %loop, !llvm.loop [[SIMD_ID:![0-9]+]]
 define double @fadd_reduction(ptr %p) {
@@ -184,8 +183,7 @@ exit:
 ; CHECK-NEXT: store double %a1, ptr %p
 ; CHECK: %b1 = fadd double %b, %b
 ; CHECK: %c1 = fadd reassoc contract double %c, %v
-; NOCOMBINE-NEXT: %m = fmul double %v, %v
-; COMBINE-NEXT: %m = fmul contract double %v, %v
+; CHECK-NEXT: %m = fmul contract double %v, %v
 ; CHECK-NEXT: %c2 = fadd reassoc contract double %c1, %m
 define double @two_uses(ptr %p) {
 entry:

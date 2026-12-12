@@ -1,0 +1,44 @@
+--- a/alloc-opt-pass.ll
++++ b/alloc-opt-pass.ll
+@@ -77,9 +77,8 @@
+ ; CHECK-LABEL: }{{$}}
+ 
+ ; CHECK-LABEL: @legal_int_types
+-; CHECK: alloca [12 x i8]
+-; CHECK-NOT: alloca i96
+-; CHECK: store [12 x i8] zeroinitializer,
++; CHECK: alloca [2 x i64], align 16
++; CHECK: call void @llvm.memset.p0.i64(ptr align 16 %var1, i8 0, i64 16, i1 false)
+ ; CHECK: ret void
+ define void @legal_int_types() {
+   %pgcstack = call ptr @julia.get_pgcstack()
+@@ -147,7 +146,7 @@
+ ; CHECK: alloca
+ ; CHECK-NOT: call token(...) @llvm.julia.gc_preserve_begin
+ ; CHECK: call void @llvm.lifetime.start
+-; CHECK: store [8 x i8] zeroinitializer,
++; CHECK: call void @llvm.memset.p0.i64(ptr align 16 %v, i8 0, i64 8, i1 false)
+ ; CHECK-NOT: call void @llvm.lifetime.end
+ define void @lifetime_no_preserve_end(ptr noalias nocapture noundef nonnull sret({}) %0) {
+   %pgcstack = call ptr @julia.get_pgcstack()
+@@ -168,14 +167,12 @@
+ 
+ 
+ ; CHECK-LABEL: @initializers
+-; CHECK: alloca [1 x i8]
+-; CHECK-DAG: alloca [2 x i8]
+-; CHECK-DAG: alloca [3 x i8]
+-; CHECK-DAG: freeze [1 x i8] undef
+-; CHECK-DAG: store [1 x i8] %
+-; CHECK-DAG: store [3 x i8] zeroinitializer,
+-; CHECK-NOT: store
+-; CHECK-NOT: zeroinitializer
++; CHECK-DAG: %var1 = alloca i64, align 16
++; CHECK-DAG: %var4 = alloca i64, align 16
++; CHECK-DAG: %var7 = alloca i64, align 16
++; CHECK: call void @llvm.memset.p0.i64(ptr align 16 %var1, i8 0, i64 8, i1 false)
++; CHECK-NOT: memset
++; CHECK: call void @llvm.memset.p0.i64(ptr align 16 %var7, i8 0, i64 8, i1 false)
+ ; CHECK: ret void
+ define void @initializers() {
+   %pgcstack = call ptr @julia.get_pgcstack()

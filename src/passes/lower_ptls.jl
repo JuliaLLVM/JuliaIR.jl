@@ -65,7 +65,7 @@ function thread_pointer_asm(p::LowerPTLS)
         return "mrs \$0, tpidrro_el0\n\tand \$0, \$0, #-8"
     LLVM.isaarch64(t) && return "mrs \$0, tpidr_el0"
     LLVM.isarm(t) && return "mrc p15, 0, \$0, c13, c0, 3"
-    p.dialect.ptls_tp_inbounds && LLVM.isriscv(t) && return "mv \$0, tp"
+    p.dialect.ptls_riscv_tp && LLVM.isriscv(t) && return "mv \$0, tp"
     t.arch === :x86_64 && return "movq %fs:0, \$0"
     LLVM.isx86(t) && return "movl %gs:0, \$0"
     return nothing
@@ -126,8 +126,7 @@ function emit_pgcstack_tp!(p::LowerPTLS, offset::Union{Nothing,Value}, insert_be
         end
         ft = LLVM.FunctionType(T_ptr)
         tp = call!(builder, ft, InlineAsm(ft, asm, "=r", false), Value[], "thread_ptr")
-        (p.dialect.ptls_tp_inbounds ? inbounds_gep! : gep!)(builder, LLVM.Int8Type(), tp,
-                                                            Value[offset], "tls_ppgcstack")
+        inbounds_gep!(builder, LLVM.Int8Type(), tp, Value[offset], "tls_ppgcstack")
     end
     return load!(builder, p.T_pppjlvalue, tls, "tls_pgcstack")
 end

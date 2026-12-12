@@ -126,16 +126,6 @@ struct Dialect
     "Whether `julia.gc_alloc_obj` calls carry `allockind` and return alignment
     attributes at the call site (instead of only on the declaration)."
     alloc_callsite_attrs::Bool
-    "How AllocOpt initializes the stack memory of an allocation that wasn't marked
-    uninitialized: `:none` (Julia 1.10), `:store` (store zero, or a frozen `undef` for
-    allocations of unknown kind; 1.11), or `:memset` (zero it; 1.12 and later). The
-    reference slots of a split allocation (as since 1.13) and the array of references of
-    an allocation moved whole are always null-initialized."
-    alloc_initialization::Symbol
-    "The layout of the stack memory AllocOpt allocates: `:legacy` (a legal integer or a
-    byte array, aligned to a power of two up to 16; Julia 1.10 and 1.11), or `:chunked`
-    (alignment-sized integer chunks, aligned like the allocation but at least to 16)."
-    alloc_layout::Symbol
     "Whether allocations carry the `julia.gc_alloc_ptr_offsets` and
     `julia.gc_alloc_zeroinit` operand bundles (Julia 1.13.4 and later; the passes also
     accept 1.13's allocations without them)."
@@ -156,15 +146,6 @@ struct Dialect
     # metadata
     "The TBAA type names whose access tags LateLowerGC's cleanup makes mutable."
     tbaa_downgrade::Vector{String}
-
-    # loops
-    "Whether LowerSIMDLoop marks the multiplication feeding a reduction as `contract`."
-    simdloop_check_combine::Bool
-
-    # verification
-    "Whether GCInvariantVerifier also checks vectors of pointers (`julia.call3` is
-    covered by `has_call3`)."
-    verifier_vector_pointers::Bool
 
     # DemoteFloat16
     "How the Julia version decides to demote `half` and `bfloat` (under the `:auto`
@@ -271,9 +252,9 @@ struct Dialect
     `jl_pgcstack_key_slot` and `jl_image_tls_offset`, which it declares; 1.15 and
     later)."
     ptls_jit_getter::Symbol
-    "Whether the GEP that adds the TLS offset to the thread pointer is `inbounds`, and
-    RISC-V's thread pointer is supported (Julia 1.12 and later)."
-    ptls_tp_inbounds::Bool
+    "Whether code for RISC-V can read the thread pointer (`tp`), as the runtime supports
+    RISC-V (Julia 1.12 and later; JuliaLang/julia#56105)."
+    ptls_riscv_tp::Bool
     "Whether the GC state restored at the returns of a C-callable function is followed
     by a safepoint (Julia 1.12 and later)."
     ptls_exit_safepoint::Bool
@@ -397,16 +378,11 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         mv_tables = minor == v"1.10" ? :offsets : :pointers,
         mv_autoinit = minor >= v"1.12",
         alloc_callsite_attrs = minor >= v"1.11",
-        alloc_initialization = minor == v"1.10" ? :none :
-                               minor == v"1.11" ? :store : :memset,
-        alloc_layout = minor <= v"1.11" ? :legacy : :chunked,
         alloc_bundles = minor >= v"1.13",
         has_gc_alloc_memory = minor >= v"1.14",
         has_gc_transition_bundle = minor >= v"1.12",
         has_zeroinit_indirect_bundle = minor >= v"1.13",
         tbaa_downgrade,
-        simdloop_check_combine = minor >= v"1.12",
-        verifier_vector_pointers = minor >= v"1.12",
         fp16_rule,
         gc_rooted_loads = minor >= v"1.14" ? :regions : :tbaa,
         gc_immutable_tbaa,
@@ -434,7 +410,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         ptls_image_offset_slot = minor >= v"1.14" ? "jl_image_tls_offset" :
                                  "jl_tls_offset",
         ptls_jit_getter = minor >= v"1.15" ? :slots : minor == v"1.14" ? :resolved : :address,
-        ptls_tp_inbounds = minor >= v"1.12",
+        ptls_riscv_tp = minor >= v"1.12",
         ptls_exit_safepoint = minor >= v"1.12",
         ptls_image_offset_none = minor >= v"1.14" ? -1 : 0,
         ptls_darwin_tls = minor >= v"1.14",

@@ -8,10 +8,8 @@
 ; RUN: split-file %s %t
 
 ; JIT mode, through the thread pointer
-; RUN: %if julia-1.10 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,NOINB,SWIFT,TAKENAME %}
-; RUN: %if julia-1.11 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,NOINB,SWIFT,TAKENAME %}
-; RUN: %if julia-1.12 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,INB,SWIFT,TAKENAME %}
-; RUN: %if julia-1.13 || julia-1.14 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,INB,GCSTACK %}
+; RUN: %if julia-1.10 || julia-1.11 || julia-1.12 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,SWIFT,TAKENAME %}
+; RUN: %if julia-1.13 || julia-1.14 %{ opt -passes='jl-lower-ptls<tls-offset=-8;tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefixes=CHECK,GCSTACK %}
 ; from Julia 1.15 on, like in imaging mode, through the runtime's variables
 ; RUN: %if julia-ge-1.15 %{ opt -passes='jl-lower-ptls<tls-elf-support=yes>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefix=SLOTS %}
 ; RUN: %if julia-ge-1.15 %{ opt -mtriple=x86_64-w64-windows-gnu -passes='jl-lower-ptls<tls-elf-support=no>' -S %t/jit.ll | FileCheck %t/jit.ll --check-prefix=SLOTS-WIN %}
@@ -44,9 +42,8 @@
 
 ; imaging mode, with ELF TLS (the TLS offset, or the getter where the loader found none:
 ; 0, from Julia 1.14 on -1) and without (the getter, with the key on Darwin)
-; RUN: %if julia-1.10 || julia-1.11 %{ opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefixes=ELF,NOINB -DOFFSET=jl_tls_offset -DNONE=0 %}
-; RUN: %if julia-1.12 || julia-1.13 %{ opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefixes=ELF,INB -DOFFSET=jl_tls_offset -DNONE=0 %}
-; RUN: %if julia-ge-1.14 %{ opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefixes=ELF,INB -DOFFSET=jl_image_tls_offset -DNONE=-1 %}
+; RUN: %if julia-1.10 || julia-1.11 || julia-1.12 || julia-1.13 %{ opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefix=ELF -DOFFSET=jl_tls_offset -DNONE=0 %}
+; RUN: %if julia-ge-1.14 %{ opt -passes='jl-lower-ptls<imaging;tls-elf-support=yes>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefix=ELF -DOFFSET=jl_image_tls_offset -DNONE=-1 %}
 ; RUN: opt -passes='jl-lower-ptls<imaging;tls-elf-support=no>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefix=NOELF
 ; RUN: opt -mtriple=x86_64-apple-darwin -passes='jl-lower-ptls<imaging;tls-elf-support=no>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefix=NOELF-KEY
 ; RUN: %if julia-ge-1.14 %{ opt -mtriple=arm64-apple-macosx -passes='jl-lower-ptls<imaging;tls-elf-support=no>' -S %t/imaging.ll | FileCheck %t/imaging.ll --check-prefix=DARWIN-AARCH64 %}
@@ -112,8 +109,7 @@ declare void @use(ptr)
 ; CHECK-LABEL: define ptr @get() {
 ; CHECK-NEXT:  top:
 ; CHECK-NEXT:    %thread_ptr = call ptr asm "movq %fs:0, $0", "=r"()
-; NOINB-NEXT:    %tls_ppgcstack = getelementptr i8, ptr %thread_ptr, i64 -8
-; INB-NEXT:      %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 -8
+; CHECK-NEXT:    %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 -8
 ; CHECK-NEXT:    %tls_pgcstack = load ptr, ptr %tls_ppgcstack, align 8
 ; CHECK-NEXT:    ret ptr %tls_pgcstack
 define ptr @get() {
@@ -191,7 +187,7 @@ declare i32 @sigsetjmp(ptr, i32) returns_twice
 
 ; AARCH64-LABEL: define ptr @get()
 ; AARCH64:         %thread_ptr = call ptr asm "mrs $0, tpidr_el0", "=r"()
-; AARCH64-NEXT:    %tls_ppgcstack = getelementptr {{(inbounds )?}}i8, ptr %thread_ptr, i64 {{-8|%[0-9]+}}
+; AARCH64-NEXT:    %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 {{-8|%[0-9]+}}
 ; ARM-LABEL:     define ptr @get()
 ; ARM:             %thread_ptr = call ptr asm "mrc p15, 0, $0, c13, c0, 3", "=r"()
 ; I686-LABEL:    define ptr @get()
@@ -293,8 +289,7 @@ declare void @use(ptr)
 ; ELF-EMPTY:
 ; ELF-NEXT:    2:
 ; ELF-NEXT:      %thread_ptr = call ptr asm "movq %fs:0, $0", "=r"()
-; NOINB-NEXT:    %tls_ppgcstack = getelementptr i8, ptr %thread_ptr, i64 %0
-; INB-NEXT:      %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 %0
+; ELF-NEXT:      %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 %0
 ; ELF-NEXT:      %tls_pgcstack = load ptr, ptr %tls_ppgcstack, align 8
 ; ELF-NEXT:      br label %5
 ; ELF-EMPTY:
@@ -396,7 +391,7 @@ declare ptr addrspace(10) @box(ptr)
 ; CHECK-LABEL: define i64 @cfunction(
 ; CHECK-NEXT:  top:
 ; CHECK-NEXT:    %thread_ptr = call ptr asm "movq %fs:0, $0", "=r"()
-; CHECK-NEXT:    %tls_ppgcstack = getelementptr {{(inbounds )?}}i8, ptr %thread_ptr, i64 -8
+; CHECK-NEXT:    %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 -8
 ; CHECK-NEXT:    %tls_pgcstack = load ptr, ptr %tls_ppgcstack, align 8
 ; CHECK-NEXT:    %0 = icmp ne ptr %tls_pgcstack, null
 ; CHECK-NEXT:    br i1 %0, label %1, label %[[ADOPT:[0-9]+]], !prof ![[WEIGHTS:[0-9]+]]
@@ -499,7 +494,7 @@ top:
 ; CHECK-LABEL: define void @plain() {
 ; CHECK-NEXT:  top:
 ; CHECK-NEXT:    %thread_ptr = call ptr asm "movq %fs:0, $0", "=r"()
-; CHECK-NEXT:    %tls_ppgcstack = getelementptr {{(inbounds )?}}i8, ptr %thread_ptr, i64 -8
+; CHECK-NEXT:    %tls_ppgcstack = getelementptr inbounds i8, ptr %thread_ptr, i64 -8
 ; CHECK-NEXT:    %tls_pgcstack = load ptr, ptr %tls_ppgcstack, align 8
 ; CHECK-NEXT:    call void @use(ptr %tls_pgcstack)
 define void @plain() {

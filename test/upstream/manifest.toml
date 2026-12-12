@@ -89,10 +89,30 @@ kind = "port"
 ports = ["AllocOpt", "LateLowerGCFrame", "FinalLowerGC"]
 status = "run"
 
+[fixtures."alloc-opt-gcframe.ll".pins."1.10"]
+status = "override"
+patch = "derived/1.10/alloc-opt-gcframe.ll.patch"
+reason = "it checks the stack memory layout of Julia 1.10 (a byte array), where the port lays out stack memory in alignment-sized chunks on every version, as from 1.12 on (JuliaLang/julia#60699); the derived copy checks 1.12's layout"
+
+[fixtures."alloc-opt-gcframe.ll".pins."1.11"]
+status = "override"
+patch = "derived/1.11/alloc-opt-gcframe.ll.patch"
+reason = "it checks the stack memory layout of Julia 1.11 (a byte array), where the port lays out stack memory in alignment-sized chunks on every version, as from 1.12 on (JuliaLang/julia#60699); the derived copy checks 1.12's layout"
+
 [fixtures."alloc-opt-gcframe-addrspaces.ll"]
 kind = "port"
 ports = ["AllocOpt"]
 status = "run"
+
+[fixtures."alloc-opt-gcframe-addrspaces.ll".pins."1.10"]
+status = "override"
+patch = "derived/1.10/alloc-opt-gcframe-addrspaces.ll.patch"
+reason = "it checks the stack memory layout of Julia 1.10 (a legal integer, aligned to the next power of two), where the port lays out stack memory in alignment-sized chunks, aligned at least to 16 bytes, on every version, as from 1.12 on (JuliaLang/julia#60699); the derived copy checks 1.12's layout"
+
+[fixtures."alloc-opt-gcframe-addrspaces.ll".pins."1.11"]
+status = "override"
+patch = "derived/1.11/alloc-opt-gcframe-addrspaces.ll.patch"
+reason = "it checks the stack memory layout of Julia 1.11 (a legal integer, aligned to the next power of two), where the port lays out stack memory in alignment-sized chunks, aligned at least to 16 bytes, on every version, as from 1.12 on (JuliaLang/julia#60699); the derived copy checks 1.12's layout"
 
 [fixtures."alloc-opt-memory.ll"]
 kind = "port"
@@ -103,6 +123,16 @@ status = "run"
 kind = "port"
 ports = ["AllocOpt"]
 status = "run"
+
+[fixtures."alloc-opt-pass.ll".pins."1.10"]
+status = "override"
+patch = "derived/1.10/alloc-opt-pass.ll.patch"
+reason = "it checks the stack memory layout and initialization of Julia 1.10 (no initialization), where the port lays out stack memory in alignment-sized chunks and zeroes it with a memset on every version, as from 1.12 on (JuliaLang/julia#60699, #52169, #55879); the derived copy checks 1.12's"
+
+[fixtures."alloc-opt-pass.ll".pins."1.11"]
+status = "override"
+patch = "derived/1.11/alloc-opt-pass.ll.patch"
+reason = "it checks the stack memory layout and initialization of Julia 1.11 (zero or frozen undefined stores), where the port lays out stack memory in alignment-sized chunks and zeroes it with a memset on every version, as from 1.12 on (JuliaLang/julia#60699, #52169, #55879); the derived copy checks 1.12's"
 
 [fixtures."alloc-opt-unsized.ll"]
 kind = "port"

@@ -1,0 +1,11 @@
+--- a/alloc-opt-gcframe.ll
++++ b/alloc-opt-gcframe.ll
+@@ -192,7 +192,7 @@
+ ; CHECK-LABEL: }{{$}}
+ 
+ ; CHECK-LABEL: @memcpy_opt
+-; CHECK: alloca [16 x i8], align 16
++; CHECK: alloca [2 x i64], align 16
+ ; TYPED: call {}*** @julia.get_pgcstack()
+ ; OPAQUE: call ptr @julia.get_pgcstack()
+ ; CHECK-NOT: @julia.gc_alloc_obj

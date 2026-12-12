@@ -9,9 +9,10 @@
 #   each other through memory;
 # - `julia.simdloop`: finds the floating-point reductions of the loop (chains of
 #   `fadd`/`fsub` or `fmul`/`fdiv` from a header phi back to it) and allows reassociating
-#   and contracting them (`reassoc contract`). From Julia 1.12 on, the `fmul` feeding an
-#   addition of such a chain is marked `contract` too (`Dialect.simdloop_check_combine`;
-#   this replaced the CombineMulAdd pass).
+#   and contracting them (`reassoc contract`). The `fmul` feeding an addition of such a
+#   chain is marked `contract` too, as from Julia 1.12 on (JuliaLang/julia#55802, which
+#   replaced the CombineMulAdd pass; with the IR of 1.10 and 1.11, which still run that
+#   pass later in the pipeline, this marks them earlier).
 
 const SIMDLOOP_REMARKS = "lower_simd_loop"
 
@@ -75,7 +76,7 @@ end
 # instruction is the only user of the previous one in the loop, allow reassociating and
 # contracting its operations (`enableUnsafeAlgebraIfReduction`).
 function enable_unsafe_algebra_if_reduction!(ar, loop::Loop, phi::Instruction,
-                                             se::ScalarEvolution, dialect::Dialect)
+                                             se::ScalarEvolution)
     chain = Instruction[]
     opcode = nothing
     inst = phi
@@ -126,13 +127,11 @@ function enable_unsafe_algebra_if_reduction!(ar, loop::Loop, phi::Instruction,
         end
         k.fast_math.reassoc = true
         k.fast_math.contract = true
-        if dialect.simdloop_check_combine
-            op = k.opcode
-            if op == LLVM.Opcode.FAdd || op == LLVM.Opcode.FSub
-                ops = k.operands
-                check_combine!(ar, loop, ops[1])
-                check_combine!(ar, loop, ops[2])
-            end
+        op = k.opcode
+        if op == LLVM.Opcode.FAdd || op == LLVM.Opcode.FSub
+            ops = k.operands
+            check_combine!(ar, loop, ops[1])
+            check_combine!(ar, loop, ops[2])
         end
         forget!(se, k)
     end
@@ -183,7 +182,7 @@ function lower_simdloop!(loop::Loop, ar::LoopAnalysisResults, opts::PassOptions)
         se = ar[ScalarEvolution]
         for inst in loop.header.instructions
             inst isa LLVM.PHIInst || break
-            enable_unsafe_algebra_if_reduction!(ar, loop, inst, se, opts.dialect)
+            enable_unsafe_algebra_if_reduction!(ar, loop, inst, se)
         end
         forget_loop_dispositions!(se)
     end

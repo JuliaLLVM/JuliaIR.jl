@@ -67,6 +67,57 @@ lines = '^  call void @llvm\.memset\.p0\.i64\(ptr align 16 %\d+, i8 0, i64 8000,
 reason = "the port clears the 8000-byte array of references that replaces the allocation; the C++ pass leaves it uninitialized, which makes reading a field that `new` left undefined undefined behavior since Julia 1.13.4 (fix in JuliaLang/julia#65612)"
 decision = "docs/src/index.md: AllocOpt bugs no Julia version has fixed"
 
+# The stack memory of allocations that AllocOpt moves to the stack is laid out and zeroed
+# as from Julia 1.12 on, which changes the allocas, and adds memsets, wherever an
+# allocation is moved; only the pass tests' inputs have such allocations.
+[[AllocOpt]]
+input = "llvmpasses/alloc-opt-*"
+julia = ["1.10", "1.11"]
+side = "port"
+accept = '^  %\d+ = alloca (?:i(?:8|16|32|64)|\[\d+ x i64\]), align (?:16|32)(?:, addrspace\(\d+\))?$'
+reason = "stack memory that replaces an allocation is in alignment-sized chunks, aligned like the allocation but at least to 16 bytes, and zeroed with a memset unless the allocation is uninitialized, as from Julia 1.12 on; the C++ of 1.10 uses a legal integer or a byte array aligned to the next power of two and doesn't initialize it, that of 1.11 stores zero or a frozen undefined value"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
+[[AllocOpt]]
+input = "llvmpasses/julia-licm-fail.ll"
+julia = ["1.10", "1.11"]
+side = "port"
+accept = '^  %\d+ = alloca (?:i(?:8|16|32|64)|\[\d+ x i64\]), align (?:16|32)(?:, addrspace\(\d+\))?$'
+reason = "stack memory that replaces an allocation is in alignment-sized chunks, aligned like the allocation but at least to 16 bytes, and zeroed with a memset unless the allocation is uninitialized, as from Julia 1.12 on; the C++ of 1.10 uses a legal integer or a byte array aligned to the next power of two and doesn't initialize it, that of 1.11 stores zero or a frozen undefined value"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
+[[AllocOpt]]
+input = "llvmpasses/late-lower-gc.ll"
+julia = ["1.10", "1.11"]
+side = "port"
+accept = '^  %\d+ = alloca (?:i(?:8|16|32|64)|\[\d+ x i64\]), align (?:16|32)(?:, addrspace\(\d+\))?$'
+reason = "stack memory that replaces an allocation is in alignment-sized chunks, aligned like the allocation but at least to 16 bytes, and zeroed with a memset unless the allocation is uninitialized, as from Julia 1.12 on; the C++ of 1.10 uses a legal integer or a byte array aligned to the next power of two and doesn't initialize it, that of 1.11 stores zero or a frozen undefined value"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
+[[AllocOpt]]
+input = "llvmpasses/alloc-opt-*"
+julia = ["1.10", "1.11"]
+side = "both"
+lines = '^declare void @llvm\.memset\.p\d+\.i64\('
+reason = "as above: in the pipelines, which remove the stack memory, the declaration of the memset that zeroed it remains, in another place of the module"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
+[[AllocOpt]]
+input = "llvmpasses/julia-licm-fail.ll"
+julia = ["1.10", "1.11"]
+side = "both"
+lines = '^declare void @llvm\.memset\.p\d+\.i64\('
+reason = "as above: in the pipelines, which remove the stack memory, the declaration of the memset that zeroed it remains, in another place of the module"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
+[[AllocOpt]]
+input = "llvmpasses/late-lower-gc.ll"
+julia = ["1.10", "1.11"]
+side = "both"
+lines = '^declare void @llvm\.memset\.p\d+\.i64\('
+reason = "as above: in the pipelines, which remove the stack memory, the declaration of the memset that zeroed it remains, in another place of the module"
+decision = "docs/src/index.md: Differences with Julia's C++ passes (JuliaLang/julia#60699, #52169, #55879)"
+
 [[AllocOpt]]
 input = "llvmpasses/gc-writebarrier-volatile.ll"
 julia = ["1.12", "1.13"]
@@ -74,6 +125,24 @@ side = "port"
 lines = '^  call void @julia\.write_barrier\(ptr addrspace\(10\) %\d+, ptr addrspace\(10\) null\)$'
 reason = "a write barrier whose child is a removed allocation keeps its other operands, as on Julia 1.14 (the C++ of earlier versions erases the barrier)"
 decision = "docs/src/index.md: AllocOpt write barriers"
+
+# LowerSIMDLoop marks the multiplication feeding an addition of a reduction `contract`, as
+# from Julia 1.12 on; for 1.10 and 1.11, CombineMulAdd marks it at levels 2 and 3 of the
+# pipeline, so both sides drop the flag there.
+[[LowerSIMDLoop]]
+julia = ["1.10", "1.11"]
+side = "both"
+lines = '^(  %\d+ = fmul (?:reassoc |nnan |ninf |nsz |arcp )*)contract (.*)$'
+replace = '\1\2'
+reason = "the fmul feeding an addition of a reduction is marked contract by LowerSIMDLoop, as from Julia 1.12 on (JuliaLang/julia#55802); the C++ of 1.10 and 1.11 leaves it to CombineMulAdd, which only runs at levels 2 and 3 of the pipeline"
+decision = "docs/src/index.md: CombineMulAdd and LowerSIMDLoop"
+
+[[LowerSIMDLoop]]
+julia = ["1.10", "1.11"]
+side = "port"
+lines = '^! remark (?:passed lower_simd_loop Marked for FMA in .*: marked for fma fmul|missed lower_simd_loop Multiuse FMul in .*: fmul had multiple uses fmul)$'
+reason = "as above, with the remarks of the marking"
+decision = "docs/src/index.md: CombineMulAdd and LowerSIMDLoop"
 
 [[GCInvariantVerifier]]
 input = "inputs/gc-ptrtoint.ll"
@@ -83,6 +152,14 @@ lines = '^! rejected \| Illegal inttoptr \| (%\w+ = ptrtoint ptr addrspace\(1[0-
 replace = '! rejected | Illegal ptrtoint | \1'
 reason = "a ptrtoint of a tracked pointer is reported as \"Illegal ptrtoint\", as on Julia 1.14 (earlier versions say \"Illegal inttoptr\")"
 decision = "docs/src/index.md: GCInvariantVerifier diagnostics"
+
+[["GCInvariantVerifier<strong>"]]
+input = "llvmpasses/gcroots.ll"
+julia = ["1.10", "1.11"]
+side = "port"
+accept = '^! rejected \| GC tracked values may not appear in GEP expressions\. You may have to decay the value first \| %v1 = getelementptr ptr addrspace\(10\), ptr addrspace\(10\) %obj1, <2 x i32> zeroinitializer$'
+reason = "vectors of pointers are checked like pointers, as from Julia 1.12 on: the strong check rejects a vector GEP of tracked pointers, which the C++ of 1.10 and 1.11 doesn't look at"
+decision = "docs/src/index.md: GCInvariantVerifier (JuliaLang/julia#54113)"
 
 [["GCInvariantVerifier<strong>"]]
 input = "inputs/gc-ptrtoint.ll"
@@ -422,6 +499,13 @@ side = "both"
 canonicalize = "GC frame push order"
 reason = "the previous-frame load and address are independent arguments of a C++ builder call, so their instruction order depends on the compiler that built Julia"
 decision = "src/passes/final_lower_gc.jl: lower_push_gc_frame!"
+
+[[LowerPTLSPass]]
+julia = ["1.10", "1.11"]
+side = "port"
+canonicalize = "thread pointer inbounds"
+reason = "the GEP that adds the TLS offset to the thread pointer is `inbounds`, as from Julia 1.12 on"
+decision = "docs/src/lower_ptls.md: Differences from the C++ pass (JuliaLang/julia#55682)"
 
 [[LowerPTLSPass]]
 side = "port"

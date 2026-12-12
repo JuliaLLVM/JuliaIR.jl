@@ -1,9 +1,7 @@
 # AllocOpt: remove Julia GC allocations (`julia.gc_alloc_obj`, and from Julia 1.14 on
 # `julia.gc_alloc_memory` of a size that fits a GC pool) whose object does not escape, or
 # move them to the stack, whole or split into their fields. Port of Julia's
-# `src/llvm-alloc-opt.cpp` (1.15), with the representation choices of older Julia
-# versions where their tests check them (see `alloc_layout` and `alloc_initialization`
-# in `Dialect`).
+# `src/llvm-alloc-opt.cpp` (1.15).
 
 
 mutable struct AllocOpt
@@ -89,35 +87,28 @@ function ret_align(call::Instruction)
     return nothing
 end
 
-# the alignment of the stack memory that replaces an allocation of `sz` bytes
-function stack_alignment(opt::AllocOpt, alloc::Instruction, sz::Integer)
-    if opt.dialect.alloc_layout === :legacy
-        # Julia 1.10 and 1.11: the power of two above the size (LLVM's `NextPowerOf2`),
-        # up to 16, but not less than the uses need
-        align = sz > 1 ? min(JL_SMALL_BYTE_ALIGNMENT, nextpow(2, sz + 1)) : 1
-        for field in opt.info.fields, access in field.accesses
-            access_align = access.inst.alignment
-            access_align === nothing || (align = max(align, access_align))
-        end
-        return align
-    else
-        return max(something(ret_align(alloc), 1), JL_SMALL_BYTE_ALIGNMENT)
+# the alignment of the stack memory that replaces an allocation: the allocation's, but at
+# least the GC's (JuliaLang/julia#60699). Allocations of Julia 1.10 don't say how they are
+# aligned, and the runtime aligns big objects to more than the GC's alignment, so there,
+# the memory is also aligned like the accesses to it.
+function stack_alignment(opt::AllocOpt, alloc::Instruction)
+    align = ret_align(alloc)
+    align === nothing || return max(align, JL_SMALL_BYTE_ALIGNMENT)
+    align = JL_SMALL_BYTE_ALIGNMENT
+    for field in opt.info.fields, access in field.accesses
+        access_align = access.inst.alignment
+        access_align === nothing || (align = max(align, access_align))
     end
+    return align
 end
 
-# the type of stack memory for `sz` bytes without references
-function stack_type(opt::AllocOpt, sz::Integer, align::Integer)
-    ctx = context(opt.f)
-    if opt.dialect.alloc_layout === :legacy
-        return LLVM.is_legal_integer(opt.dl, sz * 8) ? LLVM.IntType(sz * 8) :
-               LLVM.ArrayType(LLVM.Int8Type(), sz)
-    else
-        # alignment-sized chunks, so that SROA splits the alloca into aligned pieces; at
-        # most 64 bits, which every back-end supports
-        elsize = min(align, 8)
-        n = cld(sz, elsize)
-        return n == 1 ? LLVM.IntType(elsize * 8) : LLVM.ArrayType(LLVM.IntType(elsize * 8), n)
-    end
+# the type of stack memory for `sz` bytes without references: alignment-sized chunks, so
+# that SROA splits the alloca into aligned pieces; at most 64 bits, which every back-end
+# supports (JuliaLang/julia#60699)
+function stack_type(sz::Integer, align::Integer)
+    elsize = min(align, 8)
+    n = cld(sz, elsize)
+    return n == 1 ? LLVM.IntType(elsize * 8) : LLVM.ArrayType(LLVM.IntType(elsize * 8), n)
 end
 
 ## the optimizer
@@ -445,31 +436,14 @@ function clear_attributes!(call::Instruction)
     end
 end
 
-# initialize stack memory that replaces an allocation, if the allocation was initialized.
-# An array of references (`refs`) is zeroed on every version, like the reference slots of a
-# split allocation.
-function initialize_alloca!(opt::AllocOpt, buff::Instruction, at::Instruction;
-                            refs::Bool=false)
-    kind = opt.info.allockind
-    kind & ALLOCKIND_UNINITIALIZED != 0 && return
-    initialization = refs ? :memset : opt.dialect.alloc_initialization
-    initialization === :none && return
-    T = buff.allocated_type
+# zero the stack memory that replaces an allocation, unless the allocation is marked
+# uninitialized (JuliaLang/julia#52169, with a memset since #55879)
+function initialize_alloca!(opt::AllocOpt, buff::Instruction, at::Instruction)
+    opt.info.allockind & ALLOCKIND_UNINITIALIZED != 0 && return
     position_at!(opt, at)
-    if initialization === :store
-        # Julia 1.11: zero, or a frozen undefined value for allocations that are neither
-        # zeroed nor uninitialized
-        init = if kind & ALLOCKIND_ZEROED != 0 || kind == 0
-            null(T)
-        else
-            freeze!(opt.builder, LLVM.UndefValue(T))
-        end
-        store!(opt.builder, init, buff)
-    else
-        nbytes = abi_size(opt.dl, T) * alloca_array_size(buff)
-        memset!(opt.builder, buff, ConstantInt(LLVM.Int8Type(), 0),
-                ConstantInt(LLVM.Int64Type(), nbytes), buff.alignment)
-    end
+    nbytes = abi_size(opt.dl, buff.allocated_type) * alloca_array_size(buff)
+    memset!(opt.builder, buff, ConstantInt(LLVM.Int8Type(), 0),
+            ConstantInt(LLVM.Int64Type(), nbytes), buff.alignment)
 end
 
 # the intrinsics that are `MemIntrinsic`s in C++
@@ -582,7 +556,7 @@ function move_to_stack!(opt::AllocOpt, orig::Instruction, sz::Int, has_ref::Bool
     push!(opt.removed, orig)
     # the allocation doesn't escape or flow into a phi, so none of the values derived from
     # it are live when it is allocated again: allocate it in the entry block
-    align = stack_alignment(opt, orig, sz)
+    align = stack_alignment(opt, orig)
     # like C++'s `prolog_builder`, insert before the original first instruction
     prolog = first(first(opt.f.blocks).instructions)
     position_at!(opt, prolog)
@@ -594,13 +568,13 @@ function move_to_stack!(opt::AllocOpt, orig::Instruction, sz::Int, has_ref::Bool
         n = sz ÷ abi_size(opt.dl, opt.T_prjlvalue)
         array_alloca!(builder, opt.T_prjlvalue, ConstantInt(LLVM.Int64Type(), n); align)
     else
-        alloca!(builder, stack_type(opt, sz, align); align)
+        alloca!(builder, stack_type(sz, align); align)
     end
     insert_lifetime!(opt, buff, sz, orig)
     # with references, this also clears the fields that `new` left undefined, which the GC
     # lowering of a heap allocation would have cleared (JuliaLang/julia#60924 left that to it
     # in 1.13.4; fix in JuliaLang/julia#65612, adopted for every version)
-    sz != 0 && initialize_alloca!(opt, buff, orig; refs=has_ref)
+    sz != 0 && initialize_alloca!(opt, buff, orig)
     if is_fn(opt.fns.alloc_memory, orig.called_operand)
         # initialize the header like the allocation would have; the data was zeroed above
         @assert !has_ref && opt.info.allockind & ALLOCKIND_UNINITIALIZED == 0
@@ -790,8 +764,7 @@ function split_on_stack!(opt::AllocOpt, orig::Instruction)
     push!(opt.removed, orig)
     # like C++'s `prolog_builder`, insert before the original first instruction
     prolog = first(first(opt.f.blocks).instructions)
-    legacy = opt.dialect.alloc_layout === :legacy
-    align = legacy ? nothing : stack_alignment(opt, orig, 0)
+    align = stack_alignment(opt, orig)
     slots = SplitSlot[]
     for (offset, field) in zip(info.offsets, info.fields)
         # a field without readers that is not a reference which needs to be preserved
@@ -802,7 +775,7 @@ function split_on_stack!(opt::AllocOpt, orig::Instruction)
         elseif field.elty !== nothing && !field.multiloc
             field.elty
         else
-            stack_type(opt, field.size, something(align, 1))
+            stack_type(field.size, align)
         end
         position_at!(opt, prolog)
         slot = alloca!(builder, allocty; align)

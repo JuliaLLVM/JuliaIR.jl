@@ -48,14 +48,11 @@ function check(v::GCInvariantVerifier, cond::Bool, message::String, @nospecializ
     return
 end
 
-# whether a type is checked as a pointer: Julia 1.12 and later also check vectors of
-# pointers
-is_checked_pointer(v::GCInvariantVerifier, @nospecialize(val::Value)) =
-    v.dialect.verifier_vector_pointers ? is_pointer_like(val) : is_pointer(val)
 
 function verify_addrspacecast!(v::GCInvariantVerifier, inst::Instruction)
-    # the C++ pass of Julia 1.10 and 1.11 assumes scalar pointers here; the address space
-    # of vectors of pointers is the one of their elements
+    # the address space of vectors of pointers is the one of their elements (the C++ pass
+    # of Julia 1.10 and 1.11 assumes scalar pointers and crashes on them;
+    # JuliaLang/julia#54113)
     from = pointer_addrspace(inst.operands[1])
     to = pointer_addrspace(inst)
     from == AS_GENERIC && return
@@ -69,7 +66,7 @@ end
 
 function verify_store!(v::GCInvariantVerifier, inst::Instruction,
                        @nospecialize(val::Value), @nospecialize(ptr::Value))
-    if is_checked_pointer(v, val)
+    if is_pointer_like(val)
         # arguments don't obey this, but they are rooted by the caller
         as = pointer_addrspace(val)
         check(v, as != AS_CALLEE_ROOTED && as != AS_DERIVED,
@@ -80,13 +77,13 @@ function verify_store!(v::GCInvariantVerifier, inst::Instruction,
 end
 
 function verify_load!(v::GCInvariantVerifier, inst::Instruction)
-    if is_checked_pointer(v, inst)
+    if is_pointer_like(inst)
         as = pointer_addrspace(inst)
         check(v, as != AS_CALLEE_ROOTED && as != AS_DERIVED,
               "Illegal load of gc relevant value", inst)
     end
     ptr = inst.operands[1]
-    if is_checked_pointer(v, ptr)
+    if is_pointer_like(ptr)
         check(v, pointer_addrspace(ptr) != AS_CALLEE_ROOTED,
               "Illegal load of callee rooted value", inst)
     end
@@ -96,14 +93,14 @@ function verify_return!(v::GCInvariantVerifier, inst::Instruction)
     ops = inst.operands
     isempty(ops) && return
     val = ops[1]
-    is_checked_pointer(v, val) || return
+    is_pointer_like(val) || return
     as = pointer_addrspace(val)
     check(v, !is_special_addrspace(as) || as == AS_TRACKED,
           "Only gc tracked values may be directly returned", inst)
 end
 
 function verify_gep!(v::GCInvariantVerifier, inst::Instruction)
-    is_checked_pointer(v, inst) || return
+    is_pointer_like(inst) || return
     as = pointer_addrspace(inst)
     is_special_addrspace(as) || return
     # GEPs of tracked pointers are fine as long as they don't feed into uses, and the
@@ -155,7 +152,7 @@ function verify_call!(v::GCInvariantVerifier, inst::Instruction)
             # the variadic arguments, after the parameters of the call's function type
             fixed = length(inst.called_type.parameters)
             for arg in collect(args)[fixed+1:end]
-                check(v, is_checked_pointer(v, arg) &&
+                check(v, is_pointer_like(arg) &&
                          pointer_addrspace(arg) == AS_TRACKED,
                       "Invalid derived pointer in jlcall", inst)
             end
