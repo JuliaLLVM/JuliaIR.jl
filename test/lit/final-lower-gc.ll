@@ -7,10 +7,10 @@
 
 ; RUN: split-file %s %t
 ; RUN: opt -passes=FinalLowerGC -S %t/frames.ll | FileCheck %t/frames.ll --check-prefixes=CHECK,%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}
-; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NEXT%}
+; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll
 ; RUN: %if julia-1.10 %{ opt -passes=FinalLowerGC -S %t/alloc-1.10.ll | FileCheck %t/alloc-1.10.ll %}
 ; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%} %}
-; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%}%if julia-1.11 %{GCSTACK%}%if julia-1.12 %{GCSTACK%}%if julia-ge-1.13 %{USES%}
+; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{USES%}
 ; RUN: opt -passes=FinalLowerGC -S %t/no-julia.ll | FileCheck %t/no-julia.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NONE%}
 ; RUN: %if julia-ge-1.13 %{ opt -passes=FinalLowerGC -S %t/gcstack-arg.ll | FileCheck %t/gcstack-arg.ll %}
 ; RUN: %if julia-ge-1.14 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,%if dialect.gc_final_barrier=levels %{LEVELS%} %else %{IMAGE%},%if dialect.gc_alloc_reset_safe %{RESET%} %else %{NORESET%} %}
@@ -138,18 +138,14 @@ declare void @julia.push_gc_frame(ptr, i32)
 declare void @julia.pop_gc_frame(ptr)
 declare void @use(ptr)
 
-; Julia 1.10 inserts the frame's allocation and push after the intrinsics, with the debug
-; location of the next instruction; later versions take the intrinsic's
-; V110: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L12:![0-9]+]]
-; V110-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L12]]
-; V110: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L14:![0-9]+]]
-; V110: [[L12]] = !DILocation(line: 12,
-; V110: [[L14]] = !DILocation(line: 14,
-; NEXT: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L11:![0-9]+]]
-; NEXT-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L11]]
-; NEXT: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L13:![0-9]+]]
-; NEXT: [[L11]] = !DILocation(line: 11,
-; NEXT: [[L13]] = !DILocation(line: 13,
+; the frame's allocation and push are inserted at the intrinsics, with their debug location
+; (as from Julia 1.11 on, JuliaLang/julia#50741; Julia 1.10 inserts them after the
+; intrinsics, with the debug location of the next instruction)
+; CHECK: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L11:![0-9]+]]
+; CHECK-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L11]]
+; CHECK: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L13:![0-9]+]]
+; CHECK: [[L11]] = !DILocation(line: 11,
+; CHECK: [[L13]] = !DILocation(line: 13,
 define void @f() !dbg !4 {
 top:
   %pgcstack = call ptr @julia.get_pgcstack(), !dbg !10
@@ -264,11 +260,10 @@ target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
 
 declare ptr @julia.get_pgcstack()
 
-; the runtime functions are declared by the module pass of Julia 1.10, for every function
-; with a GC stack up to Julia 1.12, and only when some function uses a GC intrinsic from
-; Julia 1.13 on
+; the runtime functions are declared by the module pass of Julia 1.10, and otherwise only
+; when some function uses a GC intrinsic (as from Julia 1.13 on, JuliaLang/julia#57380,
+; which the port applies to Julia 1.11 and 1.12 too)
 ; V110: declare void @ijl_gc_queue_root
-; GCSTACK: declare void @ijl_gc_queue_root
 ; USES-NOT: declare void @ijl_gc_queue_root
 define void @f() {
 top:

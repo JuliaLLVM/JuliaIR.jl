@@ -364,10 +364,14 @@ Each comparison is one of:
   accepted side's failure);
 - *different*: a finding, reported with the diff, which makes the run fail.
 
-On Julia 1.10 and 1.11, the port of LateLowerGCFrame runs with `slot_resets=false`, on its
-own and in the pipelines, because the C++ of these versions doesn't reset the frame slots
-of values that died, which the port does on every version (the lit tests check the resets
-there).
+Some improvements of later Julia versions that the ports apply to the IR of every version
+change the output on most inputs, such as LateLowerGCFrame's resets of the frame slots of
+values that died (Julia 1.12). Rather than recording these differences, the ports have an
+option that leaves each improvement out, which the differential tests turn off on the
+versions whose C++ doesn't have it, for the pass on its own and in the pipelines
+(`PORT_OPTIONS` in `run.jl`). The differential tests check the improvements against the
+C++ of the versions that have them, and the lit and unit tests check them on the other
+versions.
 
 Inputs that don't parse or verify, inputs on which the prefix pipeline fails (listed with
 the error), and, for passes that return early without them, inputs in which (after the

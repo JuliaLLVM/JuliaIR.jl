@@ -169,20 +169,11 @@ struct Dialect
     argument (a jlcall argument array) count as rooted by the caller (Julia 1.12 and
     older)."
     gc_frame_ref_refinement::Bool
-    "Whether no GC frame is created when no safepoint follows the first definition that
-    needs rooting (Julia 1.13 and later)."
-    gc_frame_elision::Bool
     "How calls report the roots they return in memory: `:sret` (the roots of an `sret`
     argument that is not all tracked pointers are in an alloca passed as the second
     argument; Julia 1.13 and older) or `:attribute` (a `julia.return_roots` argument
     attribute gives the number of roots in that argument)."
     gc_return_roots::Symbol
-    "Whether null stores to rooted allocas in the entry block are removed, since frame
-    slots start out null (Julia 1.12 and later)."
-    gc_prologue_store_elision::Bool
-    "Whether allocas of single tracked pointers get their frame slots before the other
-    rooted allocas (Julia 1.11 and older)."
-    gc_root_allocas_first::Bool
     "Whether an argument with the `gcstack` attribute provides the GC stack (Julia 1.13
     and later; before, only a `julia.get_pgcstack` call in the entry block)."
     gc_stack_argument::Bool
@@ -195,9 +186,6 @@ struct Dialect
     allocate, so that LateLowerGCFrame stores no tag after `julia.gc_alloc_bytes` (Julia
     1.14.0-beta2 and later; JuliaLang/julia#65204)."
     gc_alloc_sets_tag::Bool
-    "Whether the field extractions that GC lowering creates are simplified (with LLVM's
-    `InstSimplifyFolder`; Julia 1.12 and later)."
-    gc_extract_simplify::Bool
     "How the thread-local state of a task is addressed: `:pointer` (a GEP over pointers;
     Julia 1.11 and older) or `:byte` (a GEP over bytes)."
     gc_ptls_gep::Symbol
@@ -220,9 +208,6 @@ struct Dialect
     "Whether every function processed gets a declaration of `ijl_gc_small_alloc`
     (Julia 1.12 and later)."
     gc_declare_small_alloc::Bool
-    "Whether write barriers on an object allocated since the last safepoint on every path
-    to them are removed, since a fresh object can't be old (Julia 1.14 and later)."
-    gc_fresh_barrier_elision::Bool
     "The condition under which a GC state transition polls a safepoint: `:and` (when
     leaving a GC-safe state for the unsafe one: `(old != 0) & (new == 0)`; Julia 1.10),
     `:or` (`(old == 0) | (new == 0)`, always when entering the unsafe state; 1.11), or
@@ -274,16 +259,10 @@ struct Dialect
     to in every module and lists them in `llvm.compiler.used` while it runs (Julia 1.10);
     later, a function pass that declares them in each function it lowers."
     gc_final_module::Bool
-    "Whether FinalLowerGC skips functions when no GC intrinsic in the module has a use
-    (Julia 1.13 and later)."
-    gc_final_skip_unused::Bool
     "Whether FinalLowerGC addresses frame slots with byte offsets (`getelementptr inbounds
     nuw i8`, the form InstCombine canonicalizes to) rather than with indices of pointers
     (Julia 1.15 and later; JuliaLang/julia#65275)."
     gc_frame_slot_bytes::Bool
-    "Whether FinalLowerGC inserts the lowered frame allocation and push after the
-    intrinsic, with the debug location of the next instruction (Julia 1.10)."
-    gc_final_debugloc_next::Bool
     "The runtime's allocation functions: `:pool` (`ijl_gc_pool_alloc`,
     `ijl_gc_big_alloc`, without the type tag; Julia 1.10), `:pool_instrumented`
     (`ijl_gc_pool_alloc_instrumented`, `ijl_gc_big_alloc_instrumented`, with it; 1.11) or
@@ -384,21 +363,16 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_rooted_loads = minor >= v"1.14" ? :regions : :tbaa,
         gc_immutable_tbaa,
         gc_frame_ref_refinement = minor <= v"1.12",
-        gc_frame_elision = minor >= v"1.13",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
-        gc_prologue_store_elision = minor >= v"1.12",
-        gc_root_allocas_first = minor <= v"1.11",
         gc_stack_argument = minor >= v"1.13",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
         gc_alloc_sets_tag = since(v"1.15", v"1.14.0-beta2"),
-        gc_extract_simplify = minor >= v"1.12",
         gc_ptls_gep = minor <= v"1.11" ? :pointer : :byte,
         gc_barrier_lowering,
         gc_final_barrier = since(v"1.15", v"1.14.0-beta2") ? :levels : :image,
         gc_transition_lowering,
         gc_declare_small_alloc = minor >= v"1.12",
-        gc_fresh_barrier_elision = minor >= v"1.14",
         gc_state_condition,
         ptls_stack_argument = minor >= v"1.13" ? :gcstack : :swiftself,
         ptls_adopt_thread = minor >= v"1.12" ? "ijl_autoinit_and_adopt_thread" :
@@ -412,9 +386,7 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         ptls_darwin_tls = minor >= v"1.14",
         boxes_kinds = minor >= v"1.14",
         gc_final_module = minor == v"1.10",
-        gc_final_skip_unused = minor >= v"1.13",
         gc_frame_slot_bytes = minor >= v"1.15",
-        gc_final_debugloc_next = minor == v"1.10",
         gc_alloc_entry_points = minor == v"1.10" ? :pool :
                                 minor == v"1.11" ? :pool_instrumented : :small,
         gc_alloc_reset_safe = minor >= v"1.15",

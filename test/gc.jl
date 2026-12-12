@@ -322,7 +322,7 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     @test occursin(r"DIArgList\(ptr addrspace\(10\) %v\)", out)
 
     # Write barriers on an object allocated since the last safepoint on every path to them
-    # are removed (Julia 1.14 and later): a fresh object can't be old.
+    # are removed (as from Julia 1.14 on, on every version): a fresh object can't be old.
     barrier(body) = """
         $X86_64
         @tag = external addrspace(10) global {}, align 16
@@ -341,7 +341,12 @@ LLVM.version() >= v"16" && @testset "LateLowerGCFrame" begin
     has_barrier(out) = has(out, r"^call void \(ptr addrspace\(10\), \.\.\.\) @julia.object_write_barrier\(")
     fresh = barrier("  br label %next\nnext:")
     @test !has_barrier(llgcf(fresh, v"1.14", facts64))
-    @test has_barrier(llgcf(fresh, v"1.13", facts64))
+    # also where LateLowerGCFrame lowers the barriers (Julia 1.13 and older, whose
+    # barrier is `julia.write_barrier`)
+    v113(ir) = replace(ir, "julia.object_write_barrier" => "julia.write_barrier")
+    @test !occursin("queue_gc_root", llgcf(v113(fresh), v"1.13", facts64))
+    @test occursin("queue_gc_root",
+                   llgcf(v113(barrier("  call void @safepoint()")), v"1.13", facts64))
     # not after a safepoint
     @test has_barrier(llgcf(barrier("  call void @safepoint()"), v"1.14", facts64))
     # nor after a join where one of the paths passes one

@@ -81,17 +81,13 @@ end
     @test (d13.gc_rooted_loads, dm.gc_rooted_loads) == (:tbaa, :regions)
     @test !("jtbaa_memoryptr" in d10.gc_immutable_tbaa) && "jtbaa_memoryptr" in d11.gc_immutable_tbaa
     @test d12.gc_frame_ref_refinement && !d13.gc_frame_ref_refinement
-    @test !d12.gc_frame_elision && d13.gc_frame_elision
     @test (d13.gc_return_roots, dm.gc_return_roots) == (:sret, :attribute)
-    @test !d11.gc_prologue_store_elision && d12.gc_prologue_store_elision
-    @test d11.gc_root_allocas_first && !d12.gc_root_allocas_first
     @test !d12.gc_stack_argument && d13.gc_stack_argument
     @test !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
     @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag
     @test Dialect(v"1.14.0-beta1") != Dialect(v"1.14.0-beta2")
-    @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)
     @test map(d -> d.gc_barrier_lowering, (d10, d11, d12, d13, dm)) ==
           (:plain, :plain, :plain, :image, :deferred)
@@ -115,15 +111,12 @@ end
     @test (d13.ptls_image_offset_none, d14.ptls_image_offset_none) == (0, -1)
     @test !d13.ptls_darwin_tls && d14.ptls_darwin_tls
     @test !d11.gc_declare_small_alloc && d12.gc_declare_small_alloc
-    @test !d13.gc_fresh_barrier_elision && d14.gc_fresh_barrier_elision
 
     # calling convention
     @test !d13.boxes_kinds && dm.boxes_kinds
 
     # FinalLowerGC
     @test d10.gc_final_module && !d11.gc_final_module
-    @test d10.gc_final_debugloc_next && !d11.gc_final_debugloc_next
-    @test !d12.gc_final_skip_unused && d13.gc_final_skip_unused
     @test map(d -> d.gc_alloc_entry_points, (d10, d11, d12, d13, dm)) ==
           (:pool, :pool_instrumented, :small, :small, :small)
     @test !d14.gc_alloc_reset_safe && dm.gc_alloc_reset_safe

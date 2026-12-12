@@ -546,6 +546,22 @@ reason = "as above: the metadata the C++ drops renumbers the other nodes"
 decision = "RemoveJuliaAddrspaces deviation D3 (docs/src/remove_addrspaces.md)"
 
 [["julia<level=0>"]]
+input = "inputs/gc-frame-debugloc.ll"
+julia = ["1.10"]
+side = "both"
+canonicalize = "metadata numbers"
+reason = "Julia 1.10's FinalLowerGC gives the frame's push the debug location of the allocation that follows it, which is then numbered before the frame's TBAA tag; the port's frame memset has that tag (a recorded FinalLowerGC deviation), which numbers it first"
+decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#62061)"
+
+[["julia<level=1>"]]
+input = "inputs/gc-frame-debugloc.ll"
+julia = ["1.10"]
+side = "both"
+canonicalize = "metadata numbers"
+reason = "as for level 0"
+decision = "docs/src/final_lower_gc.md: Fixes of later Julia versions (JuliaLang/julia#62061)"
+
+[["julia<level=0>"]]
 input = "corpus/*push*"
 side = "cpp"
 accept = '^  %\d+ = alloca (ptr, i32 \d+|\[\d+ x ptr\])'

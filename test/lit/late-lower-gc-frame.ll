@@ -13,6 +13,11 @@
 ; Julia 1.15 and later, whose runtime layout isn't settled yet: the checks of every version
 ; RUN: %if julia-ge-1.15 %{ opt -passes='function(LateLowerGCFrame)' -S %t/lowering.ll | FileCheck %t/lowering.ll --check-prefixes=CHECK %}
 
+; write barriers on fresh objects are removed on every version, whichever intrinsic the
+; version's IR has for them
+; RUN: %if julia-ge-1.14 %{ sed 's/@julia\.write_barrier/@julia.object_write_barrier/g' %t/fresh-barrier.ll > %t/fresh-barrier-input.ll %} %else %{ cp %t/fresh-barrier.ll %t/fresh-barrier-input.ll %}
+; RUN: opt -passes='function(LateLowerGCFrame)' -S %t/fresh-barrier-input.ll | FileCheck %t/fresh-barrier.ll
+
 ; Julia 1.12 declares the GC stack getter for a transition in a module without one, and
 ; the next transitions of the function use the same getter call
 ; RUN: %if julia-1.12 %{ opt -passes='function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)' -S %t/no-getter.ll | FileCheck %t/no-getter.ll %}
@@ -154,15 +159,12 @@ exit:
   ret void
 }
 
-; an alloca of a root that is only stored after the last safepoint: from Julia 1.13 on,
-; it doesn't need a GC frame
+; an alloca of a root that is only stored after the last safepoint doesn't need a GC
+; frame (as from Julia 1.13 on, JuliaLang/julia#58794, which the port applies to every
+; version)
 ; CHECK-LABEL: @late_root(
-; V110: %gcframe = call ptr @julia.new_gc_frame(i32 1)
-; V112: %gcframe = call ptr @julia.new_gc_frame(i32 1)
-; V113-NOT: julia.new_gc_frame
-; V113: ret void
-; V114-NOT: julia.new_gc_frame
-; V114: ret void
+; CHECK-NOT: julia.new_gc_frame
+; CHECK: ret void
 define void @late_root(ptr addrspace(10) %x) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
@@ -200,6 +202,7 @@ top:
   call void (ptr addrspace(10), ...) @julia.object_write_barrier(ptr addrspace(10) %parent, ptr addrspace(10) %child)
   ret void
 }
+
 
 ; typeof: the tag load is volatile from Julia 1.11 on
 ; CHECK-LABEL: @typeof(
@@ -326,3 +329,32 @@ top:
 
 ; CHECK: declare ptr @julia.get_pgcstack()
 ; CHECK-NOT: @julia.get_pgcstack.
+
+;--- fresh-barrier.ll
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
+
+@tag = external addrspace(10) global {}, align 16
+
+declare ptr @julia.get_pgcstack()
+declare ptr addrspace(10) @julia.gc_alloc_obj(ptr, i64, ptr addrspace(10))
+declare void @julia.write_barrier(ptr addrspace(10), ...)
+declare void @safepoint()
+
+; a write barrier on an object allocated since the last safepoint is removed (as from
+; Julia 1.14 on, JuliaLang/julia#63878), one on an object that may have become old at a
+; safepoint is kept (lowered by LateLowerGCFrame up to Julia 1.13)
+; CHECK-LABEL: @fresh_barrier(
+; CHECK-NOT: write_barrier
+; CHECK-NOT: queue_gc_root
+; CHECK: call void @safepoint()
+; CHECK: {{julia.(object_)?write_barrier|julia.queue_gc_root}}
+; CHECK: ret void
+define void @fresh_barrier(ptr %task, ptr addrspace(10) %child) {
+top:
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %v = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  call void (ptr addrspace(10), ...) @julia.write_barrier(ptr addrspace(10) %v, ptr addrspace(10) %child)
+  call void @safepoint()
+  call void (ptr addrspace(10), ...) @julia.write_barrier(ptr addrspace(10) %v, ptr addrspace(10) %child)
+  ret void
+}
