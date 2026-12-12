@@ -12,6 +12,10 @@ const FINAL_LOWER_GC_ADOPTED = (;
     # skip the functions of a module in which no GC intrinsic has a use (Julia 1.13,
     # JuliaLang/julia#57380)
     skip_unused = true,
+    # insert the frame's allocation and push after the intrinsics, with the debug location
+    # of the next instruction (Julia 1.10; 1.11 inserts them at the intrinsics, with their
+    # debug location, JuliaLang/julia#50741)
+    debugloc_next = false,
 )
 
 mutable struct FinalLowerGC
@@ -124,7 +128,8 @@ should_run_final_gc(p::FinalLowerGC) =
 
 # position the builder for the code that replaces `target`, like C++'s `IRBuilder<>`
 # constructed at an instruction: before it, with its debug location, or, where Julia 1.10
-# inserts after it (`IRBuilder<>(target->getNextNode())`), before the next instruction
+# inserts after it (`IRBuilder<>(target->getNextNode())`, with `debugloc_next`), before
+# the next instruction
 function position_for!(p::FinalLowerGC, target::Instruction; after::Bool=false)
     at = after ? target.next::Instruction : target
     position!(p.builder, LLVM.before(at))
@@ -138,7 +143,7 @@ end
 function lower_new_gc_frame!(p::FinalLowerGC, target::Instruction)
     builder = p.builder
     nroots = Int(limited_value(target.arguments[1]::LLVM.ConstantInt))
-    position_for!(p, target; after=p.dialect.gc_final_debugloc_next)
+    position_for!(p, target; after=p.adopted.debugloc_next)
     T_int32 = LLVM.Int32Type()
     frame_alloca = array_alloca!(builder, p.gc.T_prjlvalue, ConstantInt(T_int32, nroots + 2))
     # LateLowerGCFrame records a stronger alignment that allocas moved into the frame need
@@ -165,7 +170,7 @@ function lower_push_gc_frame!(p::FinalLowerGC, target::Instruction)
     T_int32 = LLVM.Int32Type()
     T_ptr = LLVM.PointerType(AS_GENERIC)
     align = pointer_align(p.gc)
-    position_for!(p, target; after=p.dialect.gc_final_debugloc_next)
+    position_for!(p, target; after=p.adopted.debugloc_next)
     nroots_addr = inbounds_gep!(builder, p.gc.T_prjlvalue, gcframe, [ConstantInt(T_int32, 0)],
                                 "frame.nroots")
     # `JL_GC_ENCODE_PUSHARGS`
@@ -438,7 +443,8 @@ const FINAL_LOWER_GC_FUNCTION = define_pass("jl-final-lower-gc", :function,
                                             cpp_name="FinalLowerGC")
 
 """
-    JuliaIR.FinalLowerGCPass(; ports=nothing, kind=:auto, skip_unused=true)
+    JuliaIR.FinalLowerGCPass(; ports=nothing, kind=:auto, skip_unused=true,
+                               debugloc_next=false)
 
 Julia's final GC lowering (`jl-final-lower-gc` in a pipeline, `FinalLowerGC` in Julia's
 pipelines): lowers the GC frame intrinsics that LateLowerGCFrame emits, allocations,
@@ -458,7 +464,10 @@ the port with the C++ pass of the versions without it, not for use:
 
 - `skip_unused=true`: the functions of a module in which no GC intrinsic has a use are
   skipped, so that the runtime functions aren't declared (JuliaLang/julia#57380; from
-  Julia 1.13 on).
+  Julia 1.13 on);
+- `debugloc_next=false`: the frame's allocation and push are inserted at the intrinsics
+  that they replace, with their debug location (JuliaLang/julia#50741; from Julia 1.11
+  on), rather than after them with the debug location of the next instruction.
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

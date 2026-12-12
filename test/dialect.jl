@@ -117,7 +117,6 @@ end
 
     # FinalLowerGC
     @test d10.gc_final_module && !d11.gc_final_module
-    @test d10.gc_final_debugloc_next && !d11.gc_final_debugloc_next
     @test map(d -> d.gc_alloc_entry_points, (d10, d11, d12, d13, dm)) ==
           (:pool, :pool_instrumented, :small, :small, :small)
     @test !d14.gc_alloc_reset_safe && dm.gc_alloc_reset_safe

@@ -221,6 +221,7 @@ const PORT_OPTIONS = let v = JuliaIR.Dialect(VERSION).minor
         ),
         "jl-final-lower-gc" => (;
             skip_unused = v >= v"1.13",     # JuliaLang/julia#57380
+            debugloc_next = v == v"1.10",   # JuliaLang/julia#50741
         ))
 end
 

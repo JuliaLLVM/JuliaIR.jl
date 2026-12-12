@@ -7,7 +7,7 @@
 
 ; RUN: split-file %s %t
 ; RUN: opt -passes=FinalLowerGC -S %t/frames.ll | FileCheck %t/frames.ll --check-prefixes=CHECK,%if julia-ge-1.15 %{BYTES%} %else %{POINTERS%}
-; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NEXT%}
+; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll
 ; RUN: %if julia-1.10 %{ opt -passes=FinalLowerGC -S %t/alloc-1.10.ll | FileCheck %t/alloc-1.10.ll %}
 ; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%} %}
 ; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{USES%}
@@ -138,18 +138,14 @@ declare void @julia.push_gc_frame(ptr, i32)
 declare void @julia.pop_gc_frame(ptr)
 declare void @use(ptr)
 
-; Julia 1.10 inserts the frame's allocation and push after the intrinsics, with the debug
-; location of the next instruction; later versions take the intrinsic's
-; V110: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L12:![0-9]+]]
-; V110-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L12]]
-; V110: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L14:![0-9]+]]
-; V110: [[L12]] = !DILocation(line: 12,
-; V110: [[L14]] = !DILocation(line: 14,
-; NEXT: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L11:![0-9]+]]
-; NEXT-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L11]]
-; NEXT: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L13:![0-9]+]]
-; NEXT: [[L11]] = !DILocation(line: 11,
-; NEXT: [[L13]] = !DILocation(line: 13,
+; the frame's allocation and push are inserted at the intrinsics, with their debug location
+; (as from Julia 1.11 on, JuliaLang/julia#50741; Julia 1.10 inserts them after the
+; intrinsics, with the debug location of the next instruction)
+; CHECK: %gcframe = alloca ptr addrspace(10), i32 3, align 16, !dbg [[L11:![0-9]+]]
+; CHECK-NEXT: call void @llvm.memset.p0.i64({{.*}}), !dbg [[L11]]
+; CHECK: store ptr %gcframe, ptr %pgcstack, align 8, !dbg [[L13:![0-9]+]]
+; CHECK: [[L11]] = !DILocation(line: 11,
+; CHECK: [[L13]] = !DILocation(line: 13,
 define void @f() !dbg !4 {
 top:
   %pgcstack = call ptr @julia.get_pgcstack(), !dbg !10

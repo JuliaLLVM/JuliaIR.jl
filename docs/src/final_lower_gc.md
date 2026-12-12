@@ -54,7 +54,6 @@ versions are fields of `JuliaIR.Dialect`:
 |-----------|------|------|------|------|------|----------------|
 | Julia's pass | module pass | function pass | function pass | function pass | function pass | function pass |
 | runtime functions declared | in every module | in modules that use a GC intrinsic | same | same | same | same, also the `_reset_safe` variants |
-| frame code placed | after the intrinsics, with the next instruction's debug location | at the intrinsics, with their debug locations | same | same | same | same |
 | pool allocator | `ijl_gc_pool_alloc(ptls, offset, osize)` | `ijl_gc_pool_alloc_instrumented(ptls, offset, osize, tag)` | `ijl_gc_small_alloc(ptls, offset, osize, tag)` | same | same | same |
 | big-object allocator | `ijl_gc_big_alloc(ptls, size)` | `ijl_gc_big_alloc_instrumented(ptls, size, tag)` | `ijl_gc_big_alloc(ptls, size, tag)` | same | same | same |
 | typed allocator | `ijl_gc_alloc_typed(ptls, size, null)` | `ijl_gc_alloc_typed(ptls, size, tag)` | same | same | same | same |
@@ -91,6 +90,11 @@ Fixes of later Julia versions, applied to the IR of every version:
   a GC stack (Julia 1.10's module pass declares them in every module, which the port
   keeps). The differential tests compare Julia 1.11 and 1.12 with the port's
   `skip_unused=false`, which leaves this out.
+- Julia 1.11 (JuliaLang/julia#50741): the frame's allocation and push are inserted at the
+  intrinsics that they replace, with their debug location (LateLowerGCFrame gives them
+  none). Julia 1.10 inserts them after the intrinsics, with the debug location of the
+  next instruction, such as an allocation that follows the push. The differential tests
+  compare Julia 1.10 with the port's `debugloc_next=true`.
 
 - Julia 1.11: the values that the pass creates are named (`frame.nroots`, `frame.prev`,
   `task.gcstack`); nothing looks these names up, so Julia 1.10's unnamed values are not
@@ -143,7 +147,5 @@ Behaviours that are kept as they are:
   gives every function with write barriers a GC stack.
 - The runtime functions are declared where Julia's pass declares them (see the table
   above; on Julia 1.11 and 1.12, where that of 1.13 does), even when nothing calls them.
-- On Julia 1.10, the frame's allocation and its push get the debug location of the
-  instruction after the intrinsic.
 - The result of an allocation of a dynamic size is `dereferenceable` for a pointer's size,
   which an empty object doesn't have.
