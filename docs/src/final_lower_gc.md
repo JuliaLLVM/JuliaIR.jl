@@ -57,7 +57,6 @@ versions are fields of `JuliaIR.Dialect`:
 | pool allocator | `ijl_gc_pool_alloc(ptls, offset, osize)` | `ijl_gc_pool_alloc_instrumented(ptls, offset, osize, tag)` | `ijl_gc_small_alloc(ptls, offset, osize, tag)` | same | same | same |
 | big-object allocator | `ijl_gc_big_alloc(ptls, size)` | `ijl_gc_big_alloc_instrumented(ptls, size, tag)` | `ijl_gc_big_alloc(ptls, size, tag)` | same | same | same |
 | typed allocator | `ijl_gc_alloc_typed(ptls, size, null)` | `ijl_gc_alloc_typed(ptls, size, tag)` | same | same | same | same |
-| frame slot addresses | `getelementptr inbounds` over pointers | same | same | same | same | for a constant slot, `getelementptr inbounds nuw` over bytes, the form InstCombine canonicalizes to (JuliaLang/julia#65275); Julia's pass only accepts constant slots, the port keeps the GEP over pointers for others |
 | alignment of allocations | none | the call's, at least a pointer's | same | same | same | same |
 | allocations and root queuing in a cancellation reset region (`!julia.reset_region`) | | | | | | the `_reset_safe` variants of the runtime functions |
 | write barriers | | | | | lowered here (LateLowerGCFrame leaves them), without null children; from 1.14.0-beta2 on, comparing the lowest level of the children (the AND of their tags) with the parent's threshold, which also skips permanent children (JuliaLang/julia#64913) | the latter |
@@ -95,6 +94,13 @@ Fixes of later Julia versions, applied to the IR of every version:
   none). Julia 1.10 inserts them after the intrinsics, with the debug location of the
   next instruction, such as an allocation that follows the push. The differential tests
   compare Julia 1.10 with the port's `debugloc_next=true`.
+- Julia 1.15 (JuliaLang/julia#65275): a frame slot at a constant index is addressed with
+  its byte offset (`getelementptr inbounds nuw i8`, without `nuw` before LLVM 19); older
+  versions use indices of pointers. The GEPs are equivalent, but InstCombine canonicalizes
+  the latter to the former, and requeues the frame for each slot address it rewrites.
+  Julia 1.15's pass only accepts constant slots; the port keeps the GEP over pointers for
+  others. The differential tests compare the older versions with the port's
+  `frame_slot_bytes=false`.
 
 - Julia 1.11: the values that the pass creates are named (`frame.nroots`, `frame.prev`,
   `task.gcstack`); nothing looks these names up, so Julia 1.10's unnamed values are not

@@ -293,6 +293,31 @@ kind = "port"
 ports = ["FinalLowerGC"]
 status = "run"
 
+[fixtures."final-lower-gc.ll".pins."1.10"]
+status = "override"
+patch = "derived/1.10/final-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."final-lower-gc.ll".pins."1.11"]
+status = "override"
+patch = "derived/1.11/final-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."final-lower-gc.ll".pins."1.12"]
+status = "override"
+patch = "derived/1.12/final-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."final-lower-gc.ll".pins."1.13"]
+status = "override"
+patch = "derived/1.13/final-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
+
+[fixtures."final-lower-gc.ll".pins."1.14"]
+status = "override"
+patch = "derived/1.14/final-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
+
 [fixtures."final-lower-gc-addrspaces.ll"]
 kind = "port"
 ports = ["FinalLowerGC"]
@@ -308,10 +333,45 @@ kind = "port"
 ports = ["LateLowerGCFrame", "FinalLowerGC"]
 status = "run"
 
+[fixtures."gcroots.ll".pins."1.10"]
+status = "override"
+patch = "derived/1.10/gcroots.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."gcroots.ll".pins."1.11"]
+status = "override"
+patch = "derived/1.11/gcroots.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."gcroots.ll".pins."1.12"]
+status = "override"
+patch = "derived/1.12/gcroots.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did, without `nuw`, which the bundled LLVM predates"
+
+[fixtures."gcroots.ll".pins."1.13"]
+status = "override"
+patch = "derived/1.13/gcroots.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
+
+[fixtures."gcroots.ll".pins."1.14"]
+status = "override"
+patch = "derived/1.14/gcroots.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
+
 [fixtures."late-lower-gc.ll"]
 kind = "port"
 ports = ["LateLowerGCFrame", "FinalLowerGC"]
 status = "run"
+
+[fixtures."late-lower-gc.ll".pins."1.13"]
+status = "override"
+patch = "derived/1.13/late-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
+
+[fixtures."late-lower-gc.ll".pins."1.14"]
+status = "override"
+patch = "derived/1.14/late-lower-gc.ll.patch"
+reason = "the port addresses GC frame slots at constant indices with byte offsets on every version, following JuliaLang/julia#65275 (Julia 1.15); the derived copy rewrites the checks of slot addresses as that pull request did"
 
 [fixtures."late-lower-gc-addrspaces.ll"]
 kind = "port"

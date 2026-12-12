@@ -297,6 +297,7 @@ opaque pointers use, except for input repairs, which say so. For LLVM 23:
 | `lifetime-size` | 22 | `llvm.lifetime.start/end` lost their size argument |
 | `masked-align` | 22 | the alignment of `llvm.masked.load/gather` became an `align` attribute |
 | `target-features-sign` | 22 | the verifier requires `+`/`-` in `"target-features"`; an input repair of `multiversioning-clone-only.ll` |
+| `gep-nuw` | 19 | `getelementptr` gained the `nuw` flag, which the port sets on frame slot addresses; added to the checks of the derived copies of `gcroots.ll` and `final-lower-gc.ll` at pins with an older LLVM |
 | `splat` | 20 | vector constants of equal elements print as `splat (...)` |
 | `null-pointer-splat` | 23 | vectors of null pointers print as `splat (ptr null)` instead of `zeroinitializer` |
 | `decimal-fp` | 23 | `half` and `bfloat` constants print in decimal |

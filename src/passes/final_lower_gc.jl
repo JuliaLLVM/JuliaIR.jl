@@ -16,6 +16,9 @@ const FINAL_LOWER_GC_ADOPTED = (;
     # of the next instruction (Julia 1.10; 1.11 inserts them at the intrinsics, with their
     # debug location, JuliaLang/julia#50741)
     debugloc_next = false,
+    # address frame slots with byte offsets, the form InstCombine canonicalizes to (Julia
+    # 1.15, JuliaLang/julia#65275)
+    frame_slot_bytes = true,
 )
 
 mutable struct FinalLowerGC
@@ -208,8 +211,8 @@ function lower_get_gc_frame_slot!(p::FinalLowerGC, target::Instruction)
     gcframe, index = target.arguments
     position_for!(p, target)
     # Julia 1.15 requires a constant index; the GEP over pointers serves any other
-    gep = if p.dialect.gc_frame_slot_bytes && index isa LLVM.ConstantInt
-        # the canonical form, which InstCombine doesn't revisit the frame for
+    gep = if p.adopted.frame_slot_bytes && index isa LLVM.ConstantInt
+        # InstCombine's canonical form: it would requeue the frame for each GEP it rewrites
         offset = (convert(UInt64, index) + GC_FRAME_HEADER_SLOTS) * pointer_size(p.gc)
         gep = inbounds_gep!(builder, LLVM.Int8Type(), gcframe, [ConstantInt(p.gc.T_size, offset)])
         gep isa LLVM.GetElementPtrInst && LLVM.version() >= v"19" && (gep.nuw = true)
@@ -444,7 +447,7 @@ const FINAL_LOWER_GC_FUNCTION = define_pass("jl-final-lower-gc", :function,
 
 """
     JuliaIR.FinalLowerGCPass(; ports=nothing, kind=:auto, skip_unused=true,
-                               debugloc_next=false)
+                               debugloc_next=false, frame_slot_bytes=true)
 
 Julia's final GC lowering (`jl-final-lower-gc` in a pipeline, `FinalLowerGC` in Julia's
 pipelines): lowers the GC frame intrinsics that LateLowerGCFrame emits, allocations,
@@ -467,7 +470,10 @@ the port with the C++ pass of the versions without it, not for use:
   Julia 1.13 on);
 - `debugloc_next=false`: the frame's allocation and push are inserted at the intrinsics
   that they replace, with their debug location (JuliaLang/julia#50741; from Julia 1.11
-  on), rather than after them with the debug location of the next instruction.
+  on), rather than after them with the debug location of the next instruction;
+- `frame_slot_bytes=true`: frame slots are addressed with byte offsets (`getelementptr
+  inbounds nuw i8`, without `nuw` before LLVM 19) rather than with indices of pointers
+  (JuliaLang/julia#65275; from Julia 1.15 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

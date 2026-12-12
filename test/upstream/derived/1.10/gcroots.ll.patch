@@ -1,0 +1,121 @@
+--- a/gcroots.ll
++++ b/gcroots.ll
+@@ -27,7 +27,7 @@
+ ; TYPED: [[GEP0:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 [[GEPSLOT0:[0-9]+]]
+ ; TYPED-NEXT: store {} addrspace(10)* %aboxed, {} addrspace(10)** [[GEP0]]
+ 
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0:[0-9]+]]
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0:[0-9]+]]
+ ; OPAQUE-NEXT: store ptr addrspace(10) %aboxed, ptr [[GEP0]]
+     %bboxed = call {} addrspace(10)* @jl_box_int64(i64 signext %b)
+ ; CHECK-NEXT: %bboxed =
+@@ -37,8 +37,8 @@
+ ; TYPED: [[GEP1:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 [[GEPSLOT1:[0-9]+]]
+ ; TYPED-NEXT: store {} addrspace(10)* %bboxed, {} addrspace(10)** [[GEP1]]
+ 
+-; OPAQUE-NOT: getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0]]
+-; OPAQUE: [[GEP1:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT1:[0-9]+]]
++; OPAQUE-NOT: getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0]]
++; OPAQUE: [[GEP1:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT1:[0-9]+]]
+ ; OPAQUE-NEXT: store ptr addrspace(10) %bboxed, ptr [[GEP1]]
+ 
+ ; CHECK-NEXT: call void @boxed_simple
+@@ -52,7 +52,7 @@
+ ; relying on mem2reg to catch simple cases such as this earlier
+ ; CHECK-LABEL: @leftover_alloca
+ ; TYPED: %var = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe
+-; OPAQUE: %var = getelementptr inbounds ptr addrspace(10), ptr %gcframe
++; OPAQUE: %var = getelementptr inbounds i8, ptr %gcframe
+     %pgcstack = call {}*** @julia.get_pgcstack()
+     %ptls = call {}*** @julia.ptls_states()
+     %var = alloca {} addrspace(10)*
+@@ -77,7 +77,7 @@
+ ; TYPED-NEXT: [[EXTRACT:%.*]] = extractvalue { {} addrspace(10)*, i8 } %a, 0
+ ; TYPED-NEXT: store {} addrspace(10)* [[EXTRACT]], {} addrspace(10)** [[GEP0]]
+ 
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0:[0-9]+]]
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0:[0-9]+]]
+ ; OPAQUE-NEXT: [[EXTRACT:%.*]] = extractvalue { ptr addrspace(10), i8 } %a, 0
+ ; OPAQUE-NEXT: store ptr addrspace(10) [[EXTRACT]], ptr [[GEP0]]
+     call void @union_arg({{} addrspace(10)*, i8} %a)
+@@ -118,7 +118,7 @@
+ ; TYPED:  [[GEP:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 2
+ ; TYPED:  store {} addrspace(10)* %phi, {} addrspace(10)** [[GEP]]
+ 
+-; OPAQUE:  [[GEP:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE:  [[GEP:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE:  store ptr addrspace(10) %phi, ptr [[GEP]]
+     call void @one_arg_boxed({} addrspace(10)* %phi)
+     ret void
+@@ -241,7 +241,7 @@
+ ; TYPED-DAG: [[EXTRACT:%.*]] = extractvalue { {} addrspace(10)*, i8 } %aunion, 0
+ ; TYPED-NEXT: store {} addrspace(10)* [[EXTRACT]], {} addrspace(10)** [[GEP0]]
+ 
+-; OPAQUE-DAG: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0:[0-9]+]]
++; OPAQUE-DAG: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0:[0-9]+]]
+ ; OPAQUE-DAG: [[EXTRACT:%.*]] = extractvalue { ptr addrspace(10), i8 } %aunion, 0
+ ; OPAQUE-NEXT: store ptr addrspace(10) [[EXTRACT]], ptr [[GEP0]]
+ 
+@@ -476,7 +476,7 @@
+ ; TYPED:  [[GEP1:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 [[GEPSLOT0:[0-9]+]]
+ ; TYPED:  store {} addrspace(10)* %phi, {} addrspace(10)** [[GEP1]]
+ 
+-; OPAQUE:  [[GEP1:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0:[0-9]+]]
++; OPAQUE:  [[GEP1:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0:[0-9]+]]
+ ; OPAQUE:  store ptr addrspace(10) %phi, ptr [[GEP1]]
+     call void @one_arg_boxed({} addrspace(10)* %phi)
+     br label %latch
+@@ -486,7 +486,7 @@
+ ; TYPED:  [[GEP2:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 [[GEPSLOT0]]
+ ; TYPED:  store {} addrspace(10)* %phi, {} addrspace(10)** [[GEP2]]
+ 
+-; OPAQUE:  [[GEP2:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 [[GEPSLOT0]]
++; OPAQUE:  [[GEP2:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 [[GEPSLOT0]]
+ ; OPAQUE:  store ptr addrspace(10) %phi, ptr [[GEP2]]
+     %obj = call {} addrspace(10)* @alloc()
+     %cond = call i1 @check_property({} addrspace(10)* %phi)
+@@ -775,7 +775,7 @@
+ ; TYPED: [[GEP0:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 2
+ ; TYPED: store {} addrspace(10)* %obj1, {} addrspace(10)** [[GEP0]]
+ 
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE: store ptr addrspace(10) %obj1, ptr [[GEP0]]
+ ;
+ top:
+@@ -803,7 +803,7 @@
+ ; TYPED: store {} addrspace(10)* %obj1, {} addrspace(10)** [[GEP0]]
+ 
+ ; OPAQUE: %arrayptrs = call <2 x ptr addrspace(13)> @llvm.masked.load.v2p13.p11(ptr addrspace(11) %arrayptrptr, i32 16, <2 x i1> <i1 true, i1 false>, <2 x ptr addrspace(13)> zeroinitializer)
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE: store ptr addrspace(10) %obj1, ptr [[GEP0]]
+ ;
+ top:
+@@ -831,7 +831,7 @@
+ ; TYPED: store {} addrspace(10)* %obj1, {} addrspace(10)** [[GEP0]]
+ 
+ ; OPAQUE: %arrayptrs = call <2 x ptr addrspace(13)> @llvm.masked.gather.v2p13.v2p11(<2 x ptr addrspace(11)> %arrayptrptrs, i32 16, <2 x i1> <i1 true, i1 false>, <2 x ptr addrspace(13)> zeroinitializer)
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE: store ptr addrspace(10) %obj1, ptr [[GEP0]]
+ ;
+ top:
+@@ -858,7 +858,7 @@
+ ; TYPED: store {} addrspace(10)* %obj1, {} addrspace(10)** [[GEP0]]
+ 
+ ; OPAQUE: %arrayptrs = call <2 x ptr addrspace(13)> @llvm.masked.gather.v2p13.v2p11(<2 x ptr addrspace(11)> %arrayptrptrs, i32 16, <2 x i1> <i1 true, i1 true>, <2 x ptr addrspace(13)> zeroinitializer)
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE: store ptr addrspace(10) %obj1, ptr [[GEP0]]
+ ;
+ top:
+@@ -883,7 +883,7 @@
+ ; TYPED: [[GEP0:%.*]] = getelementptr inbounds {} addrspace(10)*, {} addrspace(10)** %gcframe, i32 2
+ ; TYPED: store {} addrspace(10)* [[SOMETHING:%.*]], {} addrspace(10)** [[GEP0]]
+ 
+-; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds ptr addrspace(10), ptr %gcframe, i32 2
++; OPAQUE: [[GEP0:%.*]] = getelementptr inbounds i8, ptr %gcframe, i64 16
+ ; OPAQUE: store ptr addrspace(10) [[SOMETHING:%.*]], ptr [[GEP0]]
+ top:
+     %pgcstack = call {}*** @julia.get_pgcstack()
