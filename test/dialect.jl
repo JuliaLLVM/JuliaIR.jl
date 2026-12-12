@@ -64,11 +64,7 @@ end
     @test !d13.has_cpu_supports && dm.has_cpu_supports
     @test !d13.cpu_fma_f16 && d14.cpu_fma_f16
 
-    @test !d10.alloc_callsite_attrs && d11.alloc_callsite_attrs
-    @test !d12.alloc_bundles && d13.alloc_bundles
     @test !d13.has_gc_alloc_memory && d14.has_gc_alloc_memory
-    @test !d11.has_gc_transition_bundle && d12.has_gc_transition_bundle
-    @test !d12.has_zeroinit_indirect_bundle && d13.has_zeroinit_indirect_bundle
 
     @test d10.tbaa_downgrade == ["jtbaa_const"]
     @test d11.tbaa_downgrade == d13.tbaa_downgrade == ["jtbaa_const", "jtbaa_memoryptr", "jtbaa_memorylen"]

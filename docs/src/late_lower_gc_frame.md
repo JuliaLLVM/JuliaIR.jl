@@ -120,7 +120,7 @@ The function may contain the following, which the pass rewrites:
 | `julia.pointer_to_objref(ptr)` (Julia 1.15 and later) | `addrspacecast ptr` |
 | `julia.gc_loaded(parent, ptr)` (Julia 1.11 and later) | `addrspacecast ptr` |
 | `julia.call(fptr, f, args...)`, `julia.call2(fptr, arg1, f, args...)`, `julia.call3(fptr, f, args...)` (1.11 and later) | `fptr(f, frame, nargs)` (or `fptr(f, frame, nargs, arg1)`), with `args` stored in an array (`jlcallframe` from Julia 1.11 on) allocated once per function, as large as the largest jlcall needs |
-| a call with the `julia.gc_alloc_zeroinit_indirect(offset, size)` operand bundle (Julia 1.13.4 and later, on `jl_alloc_genericmemory_unchecked`) | the call, followed by a `memset` of `size` bytes at the data pointer stored at `offset` in the new object (nothing for a constant size of 0) |
+| a call with the `julia.gc_alloc_zeroinit_indirect(offset, size)` operand bundle (Julia 1.13.4 and later 1.13 releases, and 1.14.0-alpha1, on `jl_alloc_genericmemory_unchecked`; later versions allocate memory with `julia.gc_alloc_memory` instead) | the call, followed by a `memset` of `size` bytes at the data pointer stored at `offset` in the new object (nothing for a constant size of 0) |
 | a call with Julia's operand bundles (`jl_roots`, ...) | the same call without them; other operand bundles are kept |
 
 GPUCompiler's IR validator relies on the jlcall lowering: it reports dynamic calls by

@@ -2224,7 +2224,7 @@ function lower_jlcall!(p::LateLowerGCFrame, call::Instruction, kind::Symbol,
     return length(frame_values)
 end
 
-# `julia.gc_alloc_zeroinit_indirect(offset, size)` (Julia 1.13.4 and later, on
+# `julia.gc_alloc_zeroinit_indirect(offset, size)` (Julia 1.13.4 to 1.14.0-alpha1, on
 # `jl_alloc_genericmemory_unchecked`): zero `size` bytes at the data pointer stored at
 # `offset` in the new object, after the call
 function zeroinit_indirect!(p::LateLowerGCFrame, call::Instruction, bundle::OperandBundle)
