@@ -206,11 +206,16 @@ function error_text(spec::PassSpec, err)
     return "! error: " * one_line(msg)
 end
 
-# The port of LateLowerGCFrame resets the frame slots of values that died on every Julia
-# version (JuliaLang/julia#52935, from Julia 1.12): on 1.10 and 1.11, whose C++ doesn't,
-# the ports are compared without the resets, in the pass and in the pipelines that run it.
-const PORT_OPTIONS = JuliaIR.Dialect(VERSION).minor < v"1.12" ?
-    Dict("jl-late-lower-gc-frame" => (; slot_resets=false)) : Dict{String,NamedTuple}()
+# The ports apply improvements of later Julia versions to the IR of every version. Each has
+# an option that leaves it out, which the ports are compared with on the versions whose C++
+# doesn't have it, in the pass and in the pipelines that run it.
+const PORT_OPTIONS = let v = JuliaIR.Dialect(VERSION).minor
+    Dict{String,NamedTuple}(
+        "jl-late-lower-gc-frame" => (;
+            slot_resets = v >= v"1.12",     # JuliaLang/julia#52935
+            frame_elision = v >= v"1.13",   # JuliaLang/julia#58794
+        ))
+end
 
 # run a pipeline on a copy of `text` (in its own context, so that type names don't clash)
 function run_side(spec::PassSpec, text::String, pipeline::String)

@@ -154,15 +154,12 @@ exit:
   ret void
 }
 
-; an alloca of a root that is only stored after the last safepoint: from Julia 1.13 on,
-; it doesn't need a GC frame
+; an alloca of a root that is only stored after the last safepoint doesn't need a GC
+; frame (as from Julia 1.13 on, JuliaLang/julia#58794, which the port applies to every
+; version)
 ; CHECK-LABEL: @late_root(
-; V110: %gcframe = call ptr @julia.new_gc_frame(i32 1)
-; V112: %gcframe = call ptr @julia.new_gc_frame(i32 1)
-; V113-NOT: julia.new_gc_frame
-; V113: ret void
-; V114-NOT: julia.new_gc_frame
-; V114: ret void
+; CHECK-NOT: julia.new_gc_frame
+; CHECK: ret void
 define void @late_root(ptr addrspace(10) %x) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()

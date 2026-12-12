@@ -169,9 +169,6 @@ struct Dialect
     argument (a jlcall argument array) count as rooted by the caller (Julia 1.12 and
     older)."
     gc_frame_ref_refinement::Bool
-    "Whether no GC frame is created when no safepoint follows the first definition that
-    needs rooting (Julia 1.13 and later)."
-    gc_frame_elision::Bool
     "How calls report the roots they return in memory: `:sret` (the roots of an `sret`
     argument that is not all tracked pointers are in an alloca passed as the second
     argument; Julia 1.13 and older) or `:attribute` (a `julia.return_roots` argument
@@ -384,7 +381,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_rooted_loads = minor >= v"1.14" ? :regions : :tbaa,
         gc_immutable_tbaa,
         gc_frame_ref_refinement = minor <= v"1.12",
-        gc_frame_elision = minor >= v"1.13",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
         gc_prologue_store_elision = minor >= v"1.12",
         gc_root_allocas_first = minor <= v"1.11",

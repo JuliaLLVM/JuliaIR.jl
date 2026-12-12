@@ -50,7 +50,6 @@ versions are fields of `JuliaIR.Dialect`:
 |-----------|------|------|------|------|------|----------------|
 | loads that are rooted by the object they load from | `!invariant.load`, or TBAA of `jtbaa_immut`, `jtbaa_const`, `jtbaa_datatype` | same, and `jtbaa_memoryptr`, `jtbaa_memorylen`, `jtbaa_memoryown` | same | same | `!invariant.load`, or `!alias.scope` in a `jnoalias` region that is never overwritten | same |
 | loads through an argument (jlcall argument arrays) rooted by the caller | yes | yes | yes | no | no | no |
-| no frame without a safepoint after the first definition | no | no | no | yes | yes | yes |
 | roots returned in memory | `sret` arguments and the alloca passed after them | same | same | same | `julia.return_roots` argument attributes | same |
 | null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
 | allocas of single tracked pointers placed first | yes | yes | no | no | no | no |
@@ -196,14 +195,17 @@ Improvements of later Julia versions that are applied to the IR of every version
 change only how the pass lowers, not the IR or the runtime it works with, so the port
 doesn't reproduce what the C++ pass of an older version did instead; the differential
 tests record the resulting differences for those versions
-(`test/differential/exceptions.toml`):
+(`test/differential/exceptions.toml`), or, for the improvements that the pass has an
+option for (see [`JuliaIR.LateLowerGCPass`](@ref)), compare those versions with the
+improvement left out:
 
 - Julia 1.12 (JuliaLang/julia#52935): the frame slots of values that died are reset to
   null at the next safepoint, so that the GC doesn't keep their objects alive (a value
   that is no longer needed stayed in its slot until another value took it or the
-  function returned). Rather than recording these differences, the differential tests
-  compare Julia 1.10 and 1.11 with the port's `slot_resets=false`, which leaves the resets
-  out.
+  function returned).
+- Julia 1.13 (JuliaLang/julia#58794): no GC frame is created when no safepoint follows
+  the first definition that needs rooting, as in simple functions whose only safepoint is
+  on entry.
 - Julia 1.14, backported to 1.13.5 and, the first part only, to 1.10.14
   (JuliaLang/julia#64681): the frame slot addresses of rooted allocas are computed again
   in each block that uses them, and those of tracked stores right before the store,

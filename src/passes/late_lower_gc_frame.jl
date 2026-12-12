@@ -183,6 +183,17 @@ GCIntrinsics() = GCIntrinsics(
     Intrinsic("llvm.memset.inline"),
 )
 
+# Improvements of later Julia versions that the port applies to the IR of every version, as
+# keyword-only options of the pass with their defaults. They change how the pass lowers,
+# not the IR or the runtime it works with, and are only turned off to compare the port
+# with the C++ pass of older versions (test/differential/run.jl).
+const LATE_LOWER_GC_ADOPTED = (;
+    # reset the frame slots of values that died (Julia 1.12, JuliaLang/julia#52935)
+    slot_resets = true,
+    # no frame without a safepoint after the first definition (Julia 1.13, #58794)
+    frame_elision = true,
+)
+
 mutable struct LateLowerGCFrame
     dialect::Dialect
     opts::PassOptions
@@ -198,9 +209,8 @@ mutable struct LateLowerGCFrame
     domtree::Union{Nothing,DomTree}
     cfg_modified::Bool
     tbaa::TBAACache
-    # whether the slots of values that died are reset (only off to compare with the C++ of
-    # Julia 1.10 and 1.11, see `LateLowerGCPass`)
-    slot_resets::Bool
+    # which of the improvements of later Julia versions apply (`LATE_LOWER_GC_ADOPTED`)
+    adopted::typeof(LATE_LOWER_GC_ADOPTED)
 end
 
 function dominator_tree(p::LateLowerGCFrame)
@@ -1650,7 +1660,7 @@ function place_gc_frame_stores!(p::LateLowerGCFrame, S::State, min_color_root::I
         for safepoint in BBS.first_safepoint:-1:BBS.last_safepoint
             now_live = S.live_sets[safepoint+1]
             insert_before = S.safepoint_numbering[safepoint+1]
-            if p.slot_resets
+            if p.adopted.slot_resets
                 # reset slots of values that died, so that the GC doesn't keep their objects
                 # alive (as from Julia 1.12 on, JuliaLang/julia#52935), as runs of adjacent
                 # slots (as from Julia 1.14 and 1.13.5 on, JuliaLang/julia#64681; 1.12
@@ -2517,7 +2527,7 @@ end
 # `jl-late-gc-cleanup` runs on functions it has validated.
 function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
                               declare_small_alloc::Bool=opts.dialect.gc_declare_small_alloc,
-                              slot_resets::Bool=true)
+                              adopted=LATE_LOWER_GC_ADOPTED)
     dialect = opts.dialect
     # thunks are not lowered (Julia 1.14; adopted for every dialect)
     haskey(f.function_attributes, "thunk") &&
@@ -2528,15 +2538,15 @@ function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
         gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod); tbaa=tbaa.tags)
         p = LateLowerGCFrame(dialect, opts, mod, f, am, GCFunctions(mod, dialect),
                              GCIntrinsics(), builder, gc, nothing, nothing, false, tbaa,
-                             slot_resets)
+                             adopted)
         declare_small_alloc && get_or_declare(p.gc, :gc_small_alloc)
         p.pgcstack = get_pgcstack(dialect, f, p.fns.pgcstack_getter, p.fns.adoptthread)
         if p.pgcstack !== nothing
             drop_safepoint_memory_effects!(f)
             S = local_scan(p, f)
             dialect.gc_fresh_barrier_elision && elide_fresh_write_barriers!(p, f, S)
-            # without a safepoint after the first def, no roots are needed (Julia 1.13)
-            needs_frame = !dialect.gc_frame_elision ||
+            # without a safepoint after the first def, no roots are needed
+            needs_frame = !adopted.frame_elision ||
                 any(f.blocks) do bb
                     BBS = bb_state(S, bb)
                     bb == first(f.blocks) ? BBS.first_safepoint_after_first_def != -1 :
@@ -2561,16 +2571,19 @@ const GC_RUNTIME_FACTS = (:task_gcstack, :task_ptls, :tls_safepoint, :tls_gc_sta
 
 const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
                                         (f, am, opts) -> late_lower_gc_frame!(
-                                            f, am, opts; opts.extra.slot_resets);
+                                            f, am, opts;
+                                            adopted=opts.extra[keys(LATE_LOWER_GC_ADOPTED)]);
                                         required=true,
                                         options=(; runtime_options(GC_RUNTIME_FACTS...)...,
-                                                 slot_resets=option(Bool, true; text=false)),
+                                                 map(d -> option(Bool, d; text=false),
+                                                     LATE_LOWER_GC_ADOPTED)...),
                                         cpp_name="LateLowerGCFrame")
 
 """
     JuliaIR.LateLowerGCPass(; ports=nothing, gc_barrier=:stock, task_gcstack=nothing,
                                  task_ptls=nothing, tls_safepoint=nothing,
-                                 tls_gc_state=nothing, slot_resets=true)
+                                 tls_gc_state=nothing, slot_resets=true,
+                                 frame_elision=true)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2583,11 +2596,14 @@ thread-local state, which is taken from the running Julia (see
 [`JuliaIR.runtime_layout`](@ref)) only for functions that need it. The `task_*` and
 `tls_*` keyword arguments give these offsets explicitly.
 
-The port resets the frame slots of values that died to null at the next safepoint, on
-every Julia version (JuliaLang/julia#52935; Julia's C++ pass does from Julia 1.12 on).
-`slot_resets=false`, a keyword-only option of the port, leaves the resets out, as the C++
-pass of Julia 1.10 and 1.11 does: it exists to compare the port with those versions' C++,
-not for use.
+The port applies improvements of later Julia versions to the IR of every version (see the
+documentation). Each has a keyword-only option of the port, which only exists to compare
+the port with the C++ pass of the versions without it, not for use:
+
+- `slot_resets=true`: the frame slots of values that died are reset to null at the next
+  safepoint (JuliaLang/julia#52935; Julia's C++ pass does from Julia 1.12 on);
+- `frame_elision=true`: no GC frame is created when no safepoint follows the first
+  definition that needs rooting (JuliaLang/julia#58794; from Julia 1.13 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

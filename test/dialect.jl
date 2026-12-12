@@ -81,7 +81,6 @@ end
     @test (d13.gc_rooted_loads, dm.gc_rooted_loads) == (:tbaa, :regions)
     @test !("jtbaa_memoryptr" in d10.gc_immutable_tbaa) && "jtbaa_memoryptr" in d11.gc_immutable_tbaa
     @test d12.gc_frame_ref_refinement && !d13.gc_frame_ref_refinement
-    @test !d12.gc_frame_elision && d13.gc_frame_elision
     @test (d13.gc_return_roots, dm.gc_return_roots) == (:sret, :attribute)
     @test !d11.gc_prologue_store_elision && d12.gc_prologue_store_elision
     @test d11.gc_root_allocas_first && !d12.gc_root_allocas_first
