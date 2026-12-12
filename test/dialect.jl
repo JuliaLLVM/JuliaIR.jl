@@ -112,7 +112,6 @@ end
     @test (d13.ptls_image_offset_none, d14.ptls_image_offset_none) == (0, -1)
     @test !d13.ptls_darwin_tls && d14.ptls_darwin_tls
     @test !d11.gc_declare_small_alloc && d12.gc_declare_small_alloc
-    @test !d13.gc_fresh_barrier_elision && d14.gc_fresh_barrier_elision
 
     # calling convention
     @test !d13.boxes_kinds && dm.boxes_kinds

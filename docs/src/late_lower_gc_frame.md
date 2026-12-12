@@ -61,7 +61,6 @@ versions are fields of `JuliaIR.Dialect`:
 | `gc-transition` bundles | dropped | dropped | lowered through the GC stack's task | lowered through the bundle's state | same | same |
 | `ijl_gc_small_alloc` declared | no | no | yes | yes | yes | yes |
 | `julia.gc_alloc_memory` lowered | no | no | no | no | yes | yes |
-| write barriers on an object allocated since the last safepoint on every path to them removed | no | no | no | no | yes | yes |
 
 From Julia 1.14 on, the `gc_barrier` policy of the dialect selects the write-barrier build
 configuration: with `:snapshot` (or `:snapshot_field_precise`), barriers are never
@@ -207,6 +206,9 @@ improvement left out:
 - Julia 1.12 (JuliaLang/julia#55767): the null stores to rooted allocas in the entry
   block, up to the first other store to one of them, are removed, since the frame slots
   that replace these allocas start out null.
+- Julia 1.14 (JuliaLang/julia#63878): the write barriers on an object allocated since
+  the last safepoint on every path to them are removed: an object can only become old at
+  a safepoint.
 - Julia 1.13 (JuliaLang/julia#58794): no GC frame is created when no safepoint follows
   the first definition that needs rooting, as in simple functions whose only safepoint is
   on entry.

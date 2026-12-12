@@ -199,6 +199,9 @@ const LATE_LOWER_GC_ADOPTED = (;
     # remove null stores to rooted allocas in the prologue, as frame slots start out null
     # (Julia 1.12, #55767)
     prologue_store_elision = true,
+    # remove write barriers on objects allocated since the last safepoint (Julia 1.14,
+    # #63878)
+    fresh_barrier_elision = true,
 )
 
 mutable struct LateLowerGCFrame
@@ -2352,7 +2355,7 @@ end
 
 # A fresh object can't become old before a safepoint (cf. `jl_gc_wb_fresh`): remove the
 # write barriers whose parent allocation has run since the last safepoint on every path to
-# them (Julia 1.14 and later, `ElideFreshWriteBarriers`).
+# them (Julia 1.14, `ElideFreshWriteBarriers`; adopted for every dialect).
 #
 # Allocations are safepoints themselves, so at most one allocation is known fresh at any
 # point. A forward must-analysis tracks it per block: safepoints clear it, an allocation
@@ -2551,7 +2554,7 @@ function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
         if p.pgcstack !== nothing
             drop_safepoint_memory_effects!(f)
             S = local_scan(p, f)
-            dialect.gc_fresh_barrier_elision && elide_fresh_write_barriers!(p, f, S)
+            adopted.fresh_barrier_elision && elide_fresh_write_barriers!(p, f, S)
             # without a safepoint after the first def, no roots are needed
             needs_frame = !adopted.frame_elision ||
                 any(f.blocks) do bb
@@ -2591,7 +2594,8 @@ const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
                                  task_ptls=nothing, tls_safepoint=nothing,
                                  tls_gc_state=nothing, slot_resets=true,
                                  frame_elision=true, root_allocas_first=false,
-                                 prologue_store_elision=true)
+                                 prologue_store_elision=true,
+                                 fresh_barrier_elision=true)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2616,7 +2620,10 @@ the port with the C++ pass of the versions without it, not for use:
   order of the other rooted allocas, rather than before them (JuliaLang/julia#55767; from
   Julia 1.12 on);
 - `prologue_store_elision=true`: the null stores to rooted allocas in the prologue are
-  removed, since frame slots start out null (JuliaLang/julia#55767; from Julia 1.12 on).
+  removed, since frame slots start out null (JuliaLang/julia#55767; from Julia 1.12 on);
+- `fresh_barrier_elision=true`: the write barriers on an object allocated since the last
+  safepoint on every path to them are removed (JuliaLang/julia#63878; from Julia 1.14
+  on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.
