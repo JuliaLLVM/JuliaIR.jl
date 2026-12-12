@@ -369,7 +369,9 @@ change the output on most inputs, such as LateLowerGCFrame's resets of the frame
 values that died (Julia 1.12). Rather than recording these differences, the ports have an
 option that leaves each improvement out, which the differential tests turn off on the
 versions whose C++ doesn't have it, for the pass on its own and in the pipelines
-(`PORT_OPTIONS` in `run.jl`). The lit tests check the improvements on every version.
+(`PORT_OPTIONS` in `run.jl`). The differential tests check the improvements against the
+C++ of the versions that have them, and the lit and unit tests check them on the other
+versions.
 
 Inputs that don't parse or verify, inputs on which the prefix pipeline fails (listed with
 the error), and, for passes that return early without them, inputs in which (after the

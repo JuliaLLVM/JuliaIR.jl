@@ -88,7 +88,6 @@ end
     @test !d14.gc_alloc_sets_tag && dm.gc_alloc_sets_tag
     @test !Dialect(v"1.14.0-beta1").gc_alloc_sets_tag && Dialect(v"1.14.0-beta2").gc_alloc_sets_tag
     @test Dialect(v"1.14.0-beta1") != Dialect(v"1.14.0-beta2")
-    @test !d11.gc_extract_simplify && d12.gc_extract_simplify
     @test (d11.gc_ptls_gep, d12.gc_ptls_gep) == (:pointer, :byte)
     @test map(d -> d.gc_barrier_lowering, (d10, d11, d12, d13, dm)) ==
           (:plain, :plain, :plain, :image, :deferred)

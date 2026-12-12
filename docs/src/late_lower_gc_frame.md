@@ -55,7 +55,6 @@ versions are fields of `JuliaIR.Dialect`:
 | volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
 | type tag stored after `julia.gc_alloc_bytes` (the allocator sets it from 1.14.0-beta2 on, JuliaLang/julia#65204) | yes | yes | yes | yes | up to 1.14.0-beta1 | no |
-| extractions simplified (`InstSimplifyFolder`) | no | no | yes | yes | yes | yes |
 | task-local state addressed in pointers or bytes | pointers | pointers | bytes | bytes | bytes | bytes |
 | write barriers | lowered | same | same | lowered, also queuing image objects | elided when unnecessary, otherwise left to FinalLowerGC | same |
 | `gc-transition` bundles | dropped | dropped | lowered through the GC stack's task | lowered through the bundle's state | same | same |
@@ -206,6 +205,10 @@ improvement left out:
 - Julia 1.12 (JuliaLang/julia#55767): the null stores to rooted allocas in the entry
   block, up to the first other store to one of them, are removed, since the frame slots
   that replace these allocas start out null.
+- Julia 1.12 (JuliaLang/julia#55045): the field extractions that the pass creates are
+  simplified (with LLVM's `InstSimplifyFolder`, e.g. an extraction from an aggregate that
+  was just inserted into is the inserted value), and get the debug location of the
+  instruction they are inserted before.
 - Julia 1.14 (JuliaLang/julia#63878): the write barriers on an object allocated since
   the last safepoint on every path to them are removed: an object can only become old at
   a safepoint.

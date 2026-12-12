@@ -202,6 +202,9 @@ const LATE_LOWER_GC_ADOPTED = (;
     # remove write barriers on objects allocated since the last safepoint (Julia 1.14,
     # #63878)
     fresh_barrier_elision = true,
+    # simplify the field extractions that the pass creates, which get the debug location of
+    # the instruction they are inserted before (Julia 1.12, #55045)
+    extract_simplify = true,
 )
 
 mutable struct LateLowerGCFrame
@@ -326,11 +329,11 @@ function find_base_value(p::LateLowerGCFrame, S::State, @nospecialize(v::Value),
     return (cur, fld_idx)
 end
 
-# `IRBuilder<InstSimplifyFolder>` at `insert_before` (Julia 1.12 and later), or
-# `XInst::Create(..., insert_before)`
+# `IRBuilder<InstSimplifyFolder>` at `insert_before` (Julia 1.12; adopted for every
+# dialect), or `XInst::Create(..., insert_before)`
 function extract_value_at!(p::LateLowerGCFrame, @nospecialize(agg::Value), idxs::Vector{Int},
                            insert_before::Instruction)
-    p.dialect.gc_extract_simplify ||
+    p.adopted.extract_simplify ||
         return LLVM.ExtractValueInst(LLVM.before(insert_before), agg, idxs)
     position_before!(p.builder, insert_before; debug=true)
     return simplify_new!(extract_value!(p.builder, agg, idxs))
@@ -339,7 +342,7 @@ end
 function extract_element_at!(p::LateLowerGCFrame, @nospecialize(vec::Value), idx::Int,
                              insert_before::Instruction)
     idx = ConstantInt(LLVM.Int32Type(), idx)
-    p.dialect.gc_extract_simplify ||
+    p.adopted.extract_simplify ||
         return LLVM.ExtractElementInst(LLVM.before(insert_before), vec, idx)
     position_before!(p.builder, insert_before; debug=true)
     return simplify_new!(extract_element!(p.builder, vec, idx))
@@ -2595,7 +2598,7 @@ const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
                                  tls_gc_state=nothing, slot_resets=true,
                                  frame_elision=true, root_allocas_first=false,
                                  prologue_store_elision=true,
-                                 fresh_barrier_elision=true)
+                                 fresh_barrier_elision=true, extract_simplify=true)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2623,7 +2626,10 @@ the port with the C++ pass of the versions without it, not for use:
   removed, since frame slots start out null (JuliaLang/julia#55767; from Julia 1.12 on);
 - `fresh_barrier_elision=true`: the write barriers on an object allocated since the last
   safepoint on every path to them are removed (JuliaLang/julia#63878; from Julia 1.14
-  on).
+  on);
+- `extract_simplify=true`: the field extractions that the pass creates are simplified,
+  and get the debug location of the instruction they are inserted before
+  (JuliaLang/julia#55045; from Julia 1.12 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

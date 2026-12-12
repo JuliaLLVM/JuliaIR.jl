@@ -217,6 +217,7 @@ const PORT_OPTIONS = let v = JuliaIR.Dialect(VERSION).minor
             root_allocas_first = v <= v"1.11",  # JuliaLang/julia#55767
             prologue_store_elision = v >= v"1.12",  # JuliaLang/julia#55767
             fresh_barrier_elision = v >= v"1.14",   # JuliaLang/julia#63878
+            extract_simplify = v >= v"1.12",        # JuliaLang/julia#55045
         ))
 end
 
