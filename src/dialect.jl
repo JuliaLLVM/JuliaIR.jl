@@ -259,9 +259,6 @@ struct Dialect
     to in every module and lists them in `llvm.compiler.used` while it runs (Julia 1.10);
     later, a function pass that declares them in each function it lowers."
     gc_final_module::Bool
-    "Whether FinalLowerGC skips functions when no GC intrinsic in the module has a use
-    (Julia 1.13 and later)."
-    gc_final_skip_unused::Bool
     "Whether FinalLowerGC addresses frame slots with byte offsets (`getelementptr inbounds
     nuw i8`, the form InstCombine canonicalizes to) rather than with indices of pointers
     (Julia 1.15 and later; JuliaLang/julia#65275)."
@@ -392,7 +389,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         ptls_darwin_tls = minor >= v"1.14",
         boxes_kinds = minor >= v"1.14",
         gc_final_module = minor == v"1.10",
-        gc_final_skip_unused = minor >= v"1.13",
         gc_frame_slot_bytes = minor >= v"1.15",
         gc_final_debugloc_next = minor == v"1.10",
         gc_alloc_entry_points = minor == v"1.10" ? :pool :

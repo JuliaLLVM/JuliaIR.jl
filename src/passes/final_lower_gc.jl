@@ -4,8 +4,20 @@
 # Version differences live in `Dialect`; deliberate changes are documented in
 # docs/src/final_lower_gc.md.
 
+# Improvements of later Julia versions that the port applies to the IR of every version, as
+# keyword-only options of the pass with their defaults. They change how the pass lowers,
+# not the IR or the runtime it works with, and are only turned off to compare the port
+# with the C++ pass of older versions (test/differential/run.jl).
+const FINAL_LOWER_GC_ADOPTED = (;
+    # skip the functions of a module in which no GC intrinsic has a use (Julia 1.13,
+    # JuliaLang/julia#57380)
+    skip_unused = true,
+)
+
 mutable struct FinalLowerGC
     dialect::Dialect
+    # which of the improvements of later Julia versions apply (`FINAL_LOWER_GC_ADOPTED`)
+    adopted::typeof(FINAL_LOWER_GC_ADOPTED)
     mod::LLVM.Module
     builder::IRBuilder
     gc::GCCodegen
@@ -17,9 +29,11 @@ mutable struct FinalLowerGC
     cfg_modified::Bool
 end
 
-function FinalLowerGC(dialect::Dialect, mod::LLVM.Module, builder::IRBuilder)
+function FinalLowerGC(opts::PassOptions, mod::LLVM.Module, builder::IRBuilder)
+    dialect = opts.dialect
     gc = GCCodegen(dialect, mod, builder, runtime_layout(dialect, mod))
-    return FinalLowerGC(dialect, mod, builder, gc, JuliaFunctions(mod, dialect), nothing,
+    return FinalLowerGC(dialect, opts.extra[keys(FINAL_LOWER_GC_ADOPTED)], mod, builder, gc,
+                        JuliaFunctions(mod, dialect), nothing,
                         Dict{Symbol,LLVM.Function}(), false)
 end
 
@@ -100,7 +114,7 @@ function has_use(mod::LLVM.Module, name::String)
     return f !== nothing && !isempty(f.uses)
 end
 
-# whether any function of the module uses a GC intrinsic (Julia 1.13 and later)
+# whether any function of the module uses a GC intrinsic (`skip_unused`)
 should_run_final_gc(p::FinalLowerGC) =
     any(name -> has_use(p.mod, name), FINAL_GC_INTRINSICS) ||
     any(name -> has_use(p.mod, name), write_barrier_names(p.dialect))
@@ -302,16 +316,16 @@ function_gcstack(p::FinalLowerGC, f::LLVM.Function) =
     get_pgcstack(p.dialect, f, get(p.mod.functions, "julia.get_pgcstack", nothing),
                  get(p.mod.functions, "julia.get_pgcstack_or_new", nothing))
 
-# Lower the intrinsics in one function. Returns `:skipped` (no GC stack, or on Julia 1.13
-# and later no GC intrinsic in the module), `:changed`, or `:cfg_changed` (blocks were
-# split for write barriers). `declare` declares the runtime functions first, unless the
-# module pass of Julia 1.10 did for the whole module.
+# Lower the intrinsics in one function. Returns `:skipped` (no GC stack, or no GC intrinsic
+# in the module), `:changed`, or `:cfg_changed` (blocks were split for write barriers).
+# `declare` declares the runtime functions first, unless the module pass of Julia 1.10 did
+# for the whole module.
 function final_lower_gc_function!(p::FinalLowerGC, f::LLVM.Function; declare::Bool)
     dialect = p.dialect
     mod = p.mod
     p.pgcstack = function_gcstack(p, f)
     p.pgcstack === nothing && return :skipped
-    dialect.gc_final_skip_unused && !should_run_final_gc(p) && return :skipped
+    p.adopted.skip_unused && !should_run_final_gc(p) && return :skipped
     if declare
         check_declarations(p, (f,))
         declare_runtime_functions!(p)
@@ -376,7 +390,7 @@ final_lower_gc_preserved(result::Symbol) =
 # functions in the functions it lowers, like later versions)
 function final_lower_gc!(f::LLVM.Function, am, opts::PassOptions)
     @dispose builder=IRBuilder() begin
-        p = FinalLowerGC(opts.dialect, LLVM.parent(f), builder)
+        p = FinalLowerGC(opts, LLVM.parent(f), builder)
         return final_lower_gc_preserved(final_lower_gc_function!(p, f; declare=true))
     end
 end
@@ -385,13 +399,13 @@ end
 function final_lower_gc_module!(mod::LLVM.Module, am, opts::PassOptions)
     dialect = opts.dialect
     @dispose builder=IRBuilder() begin
-        p = FinalLowerGC(dialect, mod, builder)
+        p = FinalLowerGC(opts, mod, builder)
         functions = [f for f in mod.functions if !isdeclaration(f)]
-        # the functions with a GC stack are lowered (or skipped as a whole on Julia 1.13
-        # and later); check them all before lowering the first
+        # the functions with a GC stack are lowered (or skipped as a whole, with
+        # `skip_unused`); check them all before lowering the first
         lowered = filter(f -> function_gcstack(p, f) !== nothing, functions)
         if dialect.gc_final_module || !isempty(lowered) &&
-                (!dialect.gc_final_skip_unused || should_run_final_gc(p))
+                (!p.adopted.skip_unused || should_run_final_gc(p))
             check_declarations(p, lowered)
         end
         if dialect.gc_final_module
@@ -413,15 +427,18 @@ function final_lower_gc_module!(mod::LLVM.Module, am, opts::PassOptions)
     end
 end
 
+const FINAL_LOWER_GC_OPTIONS = map(d -> option(Bool, d; text=false), FINAL_LOWER_GC_ADOPTED)
 const FINAL_LOWER_GC_MODULE = define_pass("jl-final-lower-gc", :module,
                                           final_lower_gc_module!;
-                                          required=true, cpp_name="FinalLowerGC")
+                                          required=true, options=FINAL_LOWER_GC_OPTIONS,
+                                          cpp_name="FinalLowerGC")
 const FINAL_LOWER_GC_FUNCTION = define_pass("jl-final-lower-gc", :function,
                                             final_lower_gc!;
-                                            required=true, cpp_name="FinalLowerGC")
+                                            required=true, options=FINAL_LOWER_GC_OPTIONS,
+                                            cpp_name="FinalLowerGC")
 
 """
-    JuliaIR.FinalLowerGCPass(; ports=nothing, kind=:auto)
+    JuliaIR.FinalLowerGCPass(; ports=nothing, kind=:auto, skip_unused=true)
 
 Julia's final GC lowering (`jl-final-lower-gc` in a pipeline, `FinalLowerGC` in Julia's
 pipelines): lowers the GC frame intrinsics that LateLowerGCFrame emits, allocations,
@@ -434,6 +451,14 @@ The pass is both a module pass and a function pass; `kind` selects one (`:module
 
 Allocations of a constant size are lowered to the pool of their size class in the running
 Julia's GC (see [`JuliaIR.gc_pool_class`](@ref)).
+
+The port applies improvements of later Julia versions to the IR of every version (see the
+documentation). Each has a keyword-only option of the port, which only exists to compare
+the port with the C++ pass of the versions without it, not for use:
+
+- `skip_unused=true`: the functions of a module in which no GC intrinsic has a use are
+  skipped, so that the runtime functions aren't declared (JuliaLang/julia#57380; from
+  Julia 1.13 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

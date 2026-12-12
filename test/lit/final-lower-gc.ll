@@ -10,7 +10,7 @@
 ; RUN: opt -passes=FinalLowerGC -S %t/debugloc.ll | FileCheck %t/debugloc.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NEXT%}
 ; RUN: %if julia-1.10 %{ opt -passes=FinalLowerGC -S %t/alloc-1.10.ll | FileCheck %t/alloc-1.10.ll %}
 ; RUN: %if julia-ge-1.11 %{ opt -passes=FinalLowerGC -S %t/alloc.ll | FileCheck %t/alloc.ll --check-prefixes=CHECK,%if julia-1.11 %{V111%} %else %{SMALL%} %}
-; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%}%if julia-1.11 %{GCSTACK%}%if julia-1.12 %{GCSTACK%}%if julia-ge-1.13 %{USES%}
+; RUN: opt -passes=FinalLowerGC -S %t/declarations.ll | FileCheck %t/declarations.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{USES%}
 ; RUN: opt -passes=FinalLowerGC -S %t/no-julia.ll | FileCheck %t/no-julia.ll --check-prefixes=%if julia-1.10 %{V110%} %else %{NONE%}
 ; RUN: %if julia-ge-1.13 %{ opt -passes=FinalLowerGC -S %t/gcstack-arg.ll | FileCheck %t/gcstack-arg.ll %}
 ; RUN: %if julia-ge-1.14 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,%if dialect.gc_final_barrier=levels %{LEVELS%} %else %{IMAGE%},%if dialect.gc_alloc_reset_safe %{RESET%} %else %{NORESET%} %}
@@ -264,11 +264,10 @@ target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
 
 declare ptr @julia.get_pgcstack()
 
-; the runtime functions are declared by the module pass of Julia 1.10, for every function
-; with a GC stack up to Julia 1.12, and only when some function uses a GC intrinsic from
-; Julia 1.13 on
+; the runtime functions are declared by the module pass of Julia 1.10, and otherwise only
+; when some function uses a GC intrinsic (as from Julia 1.13 on, JuliaLang/julia#57380,
+; which the port applies to Julia 1.11 and 1.12 too)
 ; V110: declare void @ijl_gc_queue_root
-; GCSTACK: declare void @ijl_gc_queue_root
 ; USES-NOT: declare void @ijl_gc_queue_root
 define void @f() {
 top:
