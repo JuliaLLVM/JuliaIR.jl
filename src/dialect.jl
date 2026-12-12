@@ -174,9 +174,6 @@ struct Dialect
     argument; Julia 1.13 and older) or `:attribute` (a `julia.return_roots` argument
     attribute gives the number of roots in that argument)."
     gc_return_roots::Symbol
-    "Whether null stores to rooted allocas in the entry block are removed, since frame
-    slots start out null (Julia 1.12 and later)."
-    gc_prologue_store_elision::Bool
     "Whether an argument with the `gcstack` attribute provides the GC stack (Julia 1.13
     and later; before, only a `julia.get_pgcstack` call in the entry block)."
     gc_stack_argument::Bool
@@ -379,7 +376,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_immutable_tbaa,
         gc_frame_ref_refinement = minor <= v"1.12",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
-        gc_prologue_store_elision = minor >= v"1.12",
         gc_stack_argument = minor >= v"1.13",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",

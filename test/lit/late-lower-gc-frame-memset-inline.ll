@@ -1,8 +1,9 @@
 ; LateLowerGCFrame drops the null stores to rooted allocas at the start of the entry block,
-; whose frame slots are null already (Julia 1.12 and later). Like the C++ pass, which
-; matches `MemSetInst`, that includes `llvm.memset.inline`.
+; whose frame slots are null already (as from Julia 1.12 on, JuliaLang/julia#55767, which
+; the port applies to every version). Like the C++ pass, which matches `MemSetInst`, that
+; includes `llvm.memset.inline`.
 
-; RUN: %if julia-ge-1.12 %{ opt -passes='function(LateLowerGCFrame)' -S %s | FileCheck %s %}
+; RUN: opt -passes='function(LateLowerGCFrame)' -S %s | FileCheck %s
 
 target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
 target triple = "x86_64-unknown-linux-gnu"

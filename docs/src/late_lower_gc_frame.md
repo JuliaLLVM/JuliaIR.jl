@@ -51,7 +51,6 @@ versions are fields of `JuliaIR.Dialect`:
 | loads that are rooted by the object they load from | `!invariant.load`, or TBAA of `jtbaa_immut`, `jtbaa_const`, `jtbaa_datatype` | same, and `jtbaa_memoryptr`, `jtbaa_memorylen`, `jtbaa_memoryown` | same | same | `!invariant.load`, or `!alias.scope` in a `jnoalias` region that is never overwritten | same |
 | loads through an argument (jlcall argument arrays) rooted by the caller | yes | yes | yes | no | no | no |
 | roots returned in memory | `sret` arguments and the alloca passed after them | same | same | same | `julia.return_roots` argument attributes | same |
-| null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
 | volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
@@ -205,6 +204,9 @@ improvement left out:
 - Julia 1.12 (JuliaLang/julia#55767): the allocas of tracked pointers get their frame
   slots like the other rooted allocas, in the order of the function; Julia 1.11 and older
   place them first.
+- Julia 1.12 (JuliaLang/julia#55767): the null stores to rooted allocas in the entry
+  block, up to the first other store to one of them, are removed, since the frame slots
+  that replace these allocas start out null.
 - Julia 1.13 (JuliaLang/julia#58794): no GC frame is created when no safepoint follows
   the first definition that needs rooting, as in simple functions whose only safepoint is
   on entry.

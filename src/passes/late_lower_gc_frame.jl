@@ -196,6 +196,9 @@ const LATE_LOWER_GC_ADOPTED = (;
     # allocas, by position rather than by order in the function (Julia 1.11 and older;
     # 1.12 no longer does, #55767)
     root_allocas_first = false,
+    # remove null stores to rooted allocas in the prologue, as frame slots start out null
+    # (Julia 1.12, #55767)
+    prologue_store_elision = true,
 )
 
 mutable struct LateLowerGCFrame
@@ -1755,7 +1758,7 @@ function place_roots_and_update_calls!(p::LateLowerGCFrame, colors::Vector{Int},
     push_gcframe = call_intrinsic!(p.gc, :push_gc_frame,
                                    Value[gcframe, ConstantInt(T_int32, 0)])
 
-    if p.dialect.gc_prologue_store_elision
+    if p.adopted.prologue_store_elision
         # we don't run memsetopt after this, so remove null stores in the prologue, since
         # the frame slots are null already
         to_erase = nothing
@@ -2587,7 +2590,8 @@ const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
     JuliaIR.LateLowerGCPass(; ports=nothing, gc_barrier=:stock, task_gcstack=nothing,
                                  task_ptls=nothing, tls_safepoint=nothing,
                                  tls_gc_state=nothing, slot_resets=true,
-                                 frame_elision=true, root_allocas_first=false)
+                                 frame_elision=true, root_allocas_first=false,
+                                 prologue_store_elision=true)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2610,7 +2614,9 @@ the port with the C++ pass of the versions without it, not for use:
   definition that needs rooting (JuliaLang/julia#58794; from Julia 1.13 on);
 - `root_allocas_first=false`: the allocas of tracked pointers get their frame slots in the
   order of the other rooted allocas, rather than before them (JuliaLang/julia#55767; from
-  Julia 1.12 on).
+  Julia 1.12 on);
+- `prologue_store_elision=true`: the null stores to rooted allocas in the prologue are
+  removed, since frame slots start out null (JuliaLang/julia#55767; from Julia 1.12 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.
