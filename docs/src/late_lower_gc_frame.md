@@ -52,7 +52,6 @@ versions are fields of `JuliaIR.Dialect`:
 | loads through an argument (jlcall argument arrays) rooted by the caller | yes | yes | yes | no | no | no |
 | roots returned in memory | `sret` arguments and the alloca passed after them | same | same | same | `julia.return_roots` argument attributes | same |
 | null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
-| allocas of single tracked pointers placed first | yes | yes | no | no | no | no |
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
 | volatile tag loads | no | yes | yes | yes | yes | yes |
 | `julia.gc_alloc_bytes(ptls, size)` with the tag and allocation attributes | no | yes | yes | yes | yes | yes |
@@ -203,6 +202,9 @@ improvement left out:
   null at the next safepoint, so that the GC doesn't keep their objects alive (a value
   that is no longer needed stayed in its slot until another value took it or the
   function returned).
+- Julia 1.12 (JuliaLang/julia#55767): the allocas of tracked pointers get their frame
+  slots like the other rooted allocas, in the order of the function; Julia 1.11 and older
+  place them first.
 - Julia 1.13 (JuliaLang/julia#58794): no GC frame is created when no safepoint follows
   the first definition that needs rooting, as in simple functions whose only safepoint is
   on entry.

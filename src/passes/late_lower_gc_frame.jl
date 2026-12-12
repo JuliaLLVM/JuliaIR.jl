@@ -82,7 +82,7 @@ mutable struct State
     # allocas that are sunk into the GC frame, with their number of roots, in order
     array_allocas::Vector{Instruction}
     array_alloca_roots::Dict{Value,Int}
-    # the allocas of single tracked pointers (`gc_root_allocas_first`)
+    # the allocas of tracked pointers, when they come first (`root_allocas_first`)
     root_allocas::Vector{Instruction}
     tracked_stores::Vector{Tuple{Instruction,Int}}
 end
@@ -192,6 +192,10 @@ const LATE_LOWER_GC_ADOPTED = (;
     slot_resets = true,
     # no frame without a safepoint after the first definition (Julia 1.13, #58794)
     frame_elision = true,
+    # give the allocas of tracked pointers their frame slots before the other rooted
+    # allocas, by position rather than by order in the function (Julia 1.11 and older;
+    # 1.12 no longer does, #55767)
+    root_allocas_first = false,
 )
 
 mutable struct LateLowerGCFrame
@@ -1366,7 +1370,7 @@ function scan_instruction!(p::LateLowerGCFrame, S::State, BBS::BBState,
     elseif inst isa LLVM.AllocaInst
         elt = LLVM.allocated_type(inst)
         if is_static_alloca(inst) && is_tracked_pointer_type(elt)
-            if p.dialect.gc_root_allocas_first
+            if p.adopted.root_allocas_first
                 push!(S.root_allocas, inst)
             else
                 set_array_alloca!(S, inst, alloca_array_size(inst))
@@ -2583,7 +2587,7 @@ const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
     JuliaIR.LateLowerGCPass(; ports=nothing, gc_barrier=:stock, task_gcstack=nothing,
                                  task_ptls=nothing, tls_safepoint=nothing,
                                  tls_gc_state=nothing, slot_resets=true,
-                                 frame_elision=true)
+                                 frame_elision=true, root_allocas_first=false)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2603,7 +2607,10 @@ the port with the C++ pass of the versions without it, not for use:
 - `slot_resets=true`: the frame slots of values that died are reset to null at the next
   safepoint (JuliaLang/julia#52935; Julia's C++ pass does from Julia 1.12 on);
 - `frame_elision=true`: no GC frame is created when no safepoint follows the first
-  definition that needs rooting (JuliaLang/julia#58794; from Julia 1.13 on).
+  definition that needs rooting (JuliaLang/julia#58794; from Julia 1.13 on);
+- `root_allocas_first=false`: the allocas of tracked pointers get their frame slots in the
+  order of the other rooted allocas, rather than before them (JuliaLang/julia#55767; from
+  Julia 1.12 on).
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

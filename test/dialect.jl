@@ -83,7 +83,6 @@ end
     @test d12.gc_frame_ref_refinement && !d13.gc_frame_ref_refinement
     @test (d13.gc_return_roots, dm.gc_return_roots) == (:sret, :attribute)
     @test !d11.gc_prologue_store_elision && d12.gc_prologue_store_elision
-    @test d11.gc_root_allocas_first && !d12.gc_root_allocas_first
     @test !d12.gc_stack_argument && d13.gc_stack_argument
     @test !d10.gc_tag_load_volatile && d11.gc_tag_load_volatile
     @test !d10.gc_alloc_bytes_tag && d11.gc_alloc_bytes_tag

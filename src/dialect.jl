@@ -177,9 +177,6 @@ struct Dialect
     "Whether null stores to rooted allocas in the entry block are removed, since frame
     slots start out null (Julia 1.12 and later)."
     gc_prologue_store_elision::Bool
-    "Whether allocas of single tracked pointers get their frame slots before the other
-    rooted allocas (Julia 1.11 and older)."
-    gc_root_allocas_first::Bool
     "Whether an argument with the `gcstack` attribute provides the GC stack (Julia 1.13
     and later; before, only a `julia.get_pgcstack` call in the entry block)."
     gc_stack_argument::Bool
@@ -383,7 +380,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_frame_ref_refinement = minor <= v"1.12",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
         gc_prologue_store_elision = minor >= v"1.12",
-        gc_root_allocas_first = minor <= v"1.11",
         gc_stack_argument = minor >= v"1.13",
         gc_tag_load_volatile = minor >= v"1.11",
         gc_alloc_bytes_tag = minor >= v"1.11",
