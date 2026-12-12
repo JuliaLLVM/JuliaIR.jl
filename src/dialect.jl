@@ -177,9 +177,6 @@ struct Dialect
     argument; Julia 1.13 and older) or `:attribute` (a `julia.return_roots` argument
     attribute gives the number of roots in that argument)."
     gc_return_roots::Symbol
-    "Whether GC frame slots whose value dies are reset to null before the next
-    safepoint (Julia 1.12 and later)."
-    gc_slot_resets::Bool
     "Whether null stores to rooted allocas in the entry block are removed, since frame
     slots start out null (Julia 1.12 and later)."
     gc_prologue_store_elision::Bool
@@ -389,7 +386,6 @@ function Dialect(julia::VersionNumber; fp16::Symbol=:auto, bf16::Symbol=:auto,
         gc_frame_ref_refinement = minor <= v"1.12",
         gc_frame_elision = minor >= v"1.13",
         gc_return_roots = minor >= v"1.14" ? :attribute : :sret,
-        gc_slot_resets = minor >= v"1.12",
         gc_prologue_store_elision = minor >= v"1.12",
         gc_root_allocas_first = minor <= v"1.11",
         gc_stack_argument = minor >= v"1.13",

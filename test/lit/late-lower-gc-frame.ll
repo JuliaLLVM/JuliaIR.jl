@@ -10,6 +10,8 @@
 ; RUN: %if julia-1.12 %{ opt -passes='function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)' -S %t/lowering.ll | FileCheck %t/lowering.ll --check-prefixes=CHECK,V112 %}
 ; RUN: %if julia-1.13 %{ opt -passes='function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)' -S %t/lowering.ll | FileCheck %t/lowering.ll --check-prefixes=CHECK,V113 %}
 ; RUN: %if julia-1.14 %{ opt -passes='function(LateLowerGCFrame<task-gcstack=192;task-ptls=208;tls-safepoint=16;tls-gc-state=128>)' -S %t/lowering.ll | FileCheck %t/lowering.ll --check-prefixes=CHECK,V114 %}
+; Julia 1.15 and later, whose runtime layout isn't settled yet: the checks of every version
+; RUN: %if julia-ge-1.15 %{ opt -passes='function(LateLowerGCFrame)' -S %t/lowering.ll | FileCheck %t/lowering.ll --check-prefixes=CHECK %}
 
 ; Julia 1.12 declares the GC stack getter for a transition in a module without one, and
 ; the next transitions of the function use the same getter call
@@ -25,7 +27,7 @@
 ; RUN: rm -f %t.ledger
 ; RUN: env JULIAIR_LEDGER=%t.ledger opt -passes='function(LateLowerGCFrame<task-gcstack=152;task-ptls=168;tls-safepoint=16;tls-gc-state=25>)' -S %t/lowering.ll -o /dev/null
 ; RUN: grep -c 'pass	jl-late-lower-gc-frame	julia=' %t.ledger | FileCheck --check-prefix=COUNT %s
-; COUNT: 8
+; COUNT: 9
 
 ;--- lowering.ll
 target datalayout = "e-m:e-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
@@ -74,17 +76,15 @@ top:
   ret ptr addrspace(10) %v
 }
 
-; a and b are live at the first safepoint, only b at the second: from Julia 1.12 on,
-; a's slot is reset in between
+; a and b are live at the first safepoint, only b at the second: a's slot is reset in
+; between (as from Julia 1.12 on, JuliaLang/julia#52935, which the port applies to every
+; version)
 ; CHECK-LABEL: @resets(
 ; CHECK: call void @safepoint()
 ; CHECK-NEXT: call void @use(ptr addrspace(10) %a)
-; V110-NEXT: call void @safepoint()
-; V111-NEXT: call void @safepoint()
-; V112-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
-; V112-NEXT: store ptr addrspace(10) null, ptr %gc_slot_addr_01
-; V114-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
-; V114-NEXT: store ptr addrspace(10) null, ptr %gc_slot_addr_01
+; CHECK-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; CHECK-NEXT: store ptr addrspace(10) null, ptr %gc_slot_addr_01
+; CHECK-NEXT: call void @safepoint()
 define void @resets(ptr %task) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
@@ -97,21 +97,13 @@ top:
   ret void
 }
 
-; four adjacent slots die at the same safepoint: from Julia 1.12 on, they are reset with
-; one `memset` (JuliaLang/julia#64681, which the port applies to every version)
+; four adjacent slots die at the same safepoint: they are reset with one `memset`
+; (JuliaLang/julia#64681, which the port applies to every version)
 ; CHECK-LABEL: @reset_run(
 ; CHECK: call void @use4(
-; V110-NEXT: call void @safepoint()
-; V111-NEXT: call void @safepoint()
-; V112-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
-; V112-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
-; V112-NEXT: call void @safepoint()
-; V113-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
-; V113-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
-; V113-NEXT: call void @safepoint()
-; V114-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
-; V114-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
-; V114-NEXT: call void @safepoint()
+; CHECK-NEXT: %gc_slot_addr_01 = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; CHECK-NEXT: call void @llvm.memset.p0.i64(ptr align 8 %gc_slot_addr_01, i8 0, i64 32, i1 false)
+; CHECK-NEXT: call void @safepoint()
 define void @reset_run(ptr %task) {
 top:
   %pgcstack = call ptr @julia.get_pgcstack()
@@ -124,6 +116,41 @@ top:
   call void @use4(ptr addrspace(10) %a, ptr addrspace(10) %b, ptr addrspace(10) %c, ptr addrspace(10) %d)
   call void @safepoint()
   call void @use(ptr addrspace(10) %e)
+  ret void
+}
+
+; a is defined before the loop and used in each iteration, next to a rooted alloca: its
+; slot keeps it across the loop's safepoint, from one iteration to the next, and is reset
+; at the first safepoint after the loop, while the alloca's slot stays
+; CHECK-LABEL: @loop_reset(
+; CHECK: loop:
+; CHECK-NEXT: %[[SLOT:.+]] = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 1)
+; CHECK-NEXT: store ptr addrspace(10) %a, ptr %[[SLOT]]
+; CHECK-NEXT: call void @safepoint()
+; CHECK-NEXT: call void @use(ptr addrspace(10) %a)
+; CHECK-NEXT: br i1 %c, label %loop, label %exit
+; CHECK: exit:
+; CHECK-NEXT: %root = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 0)
+; CHECK-NEXT: %[[RESET:.+]] = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 1)
+; CHECK-NEXT: store ptr addrspace(10) null, ptr %[[RESET]]
+; CHECK-NEXT: call void @safepoint()
+; CHECK-NEXT: call void @ext(ptr %root)
+define void @loop_reset(ptr %task, ptr addrspace(10) %x, i1 %c) {
+top:
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %root = alloca ptr addrspace(10), align 8
+  store ptr addrspace(10) %x, ptr %root, align 8
+  %a = call ptr addrspace(10) @julia.gc_alloc_obj(ptr %task, i64 8, ptr addrspace(10) @tag)
+  br label %loop
+
+loop:
+  call void @safepoint()
+  call void @use(ptr addrspace(10) %a)
+  br i1 %c, label %loop, label %exit
+
+exit:
+  call void @safepoint()
+  call void @ext(ptr %root)
   ret void
 }
 

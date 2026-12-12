@@ -198,6 +198,9 @@ mutable struct LateLowerGCFrame
     domtree::Union{Nothing,DomTree}
     cfg_modified::Bool
     tbaa::TBAACache
+    # whether the slots of values that died are reset (only off to compare with the C++ of
+    # Julia 1.10 and 1.11, see `LateLowerGCPass`)
+    slot_resets::Bool
 end
 
 function dominator_tree(p::LateLowerGCFrame)
@@ -1647,10 +1650,11 @@ function place_gc_frame_stores!(p::LateLowerGCFrame, S::State, min_color_root::I
         for safepoint in BBS.first_safepoint:-1:BBS.last_safepoint
             now_live = S.live_sets[safepoint+1]
             insert_before = S.safepoint_numbering[safepoint+1]
-            if p.dialect.gc_slot_resets
-                # reset slots of values that died, as runs of adjacent slots (as from
-                # Julia 1.14 and 1.13.5 on, JuliaLang/julia#64681; older versions reset
-                # each slot on its own)
+            if p.slot_resets
+                # reset slots of values that died, so that the GC doesn't keep their objects
+                # alive (as from Julia 1.12 on, JuliaLang/julia#52935), as runs of adjacent
+                # slots (as from Julia 1.14 and 1.13.5 on, JuliaLang/julia#64681; 1.12
+                # resets each slot on its own)
                 dead = sort!([colors[idx+1] for idx in last_live
                               if colors[idx+1] >= pre_assigned && !(idx in now_live)])
                 i = 1
@@ -2512,7 +2516,8 @@ end
 # The general pass, or (`declare_small_alloc=false`) the cleanup that
 # `jl-late-gc-cleanup` runs on functions it has validated.
 function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
-                              declare_small_alloc::Bool=opts.dialect.gc_declare_small_alloc)
+                              declare_small_alloc::Bool=opts.dialect.gc_declare_small_alloc,
+                              slot_resets::Bool=true)
     dialect = opts.dialect
     # thunks are not lowered (Julia 1.14; adopted for every dialect)
     haskey(f.function_attributes, "thunk") &&
@@ -2522,7 +2527,8 @@ function late_lower_gc_frame!(f::LLVM.Function, am, opts::PassOptions;
         tbaa = module_facts(TBAACache, opts, mod, TBAACache)
         gc = GCCodegen(dialect, mod, builder, runtime_layout(opts, mod); tbaa=tbaa.tags)
         p = LateLowerGCFrame(dialect, opts, mod, f, am, GCFunctions(mod, dialect),
-                             GCIntrinsics(), builder, gc, nothing, nothing, false, tbaa)
+                             GCIntrinsics(), builder, gc, nothing, nothing, false, tbaa,
+                             slot_resets)
         declare_small_alloc && get_or_declare(p.gc, :gc_small_alloc)
         p.pgcstack = get_pgcstack(dialect, f, p.fns.pgcstack_getter, p.fns.adoptthread)
         if p.pgcstack !== nothing
@@ -2554,15 +2560,17 @@ end
 const GC_RUNTIME_FACTS = (:task_gcstack, :task_ptls, :tls_safepoint, :tls_gc_state)
 
 const LATE_LOWER_GC_FRAME = define_pass("jl-late-lower-gc-frame", :function,
-                                        (f, am, opts) -> late_lower_gc_frame!(f, am, opts);
+                                        (f, am, opts) -> late_lower_gc_frame!(
+                                            f, am, opts; opts.extra.slot_resets);
                                         required=true,
-                                        options=runtime_options(GC_RUNTIME_FACTS...),
+                                        options=(; runtime_options(GC_RUNTIME_FACTS...)...,
+                                                 slot_resets=option(Bool, true; text=false)),
                                         cpp_name="LateLowerGCFrame")
 
 """
     JuliaIR.LateLowerGCPass(; ports=nothing, gc_barrier=:stock, task_gcstack=nothing,
                                  task_ptls=nothing, tls_safepoint=nothing,
-                                 tls_gc_state=nothing)
+                                 tls_gc_state=nothing, slot_resets=true)
 
 Julia's GC root placement (`jl-late-lower-gc-frame` in a pipeline, `LateLowerGCFrame`
 in Julia's pipelines): roots the values in Julia's tracked address spaces that are live
@@ -2572,8 +2580,14 @@ each Julia version.
 
 Lowering allocations and GC state transitions needs the layout of the runtime's task and
 thread-local state, which is taken from the running Julia (see
-[`JuliaIR.runtime_layout`](@ref)) only for functions that need it. The other keyword
-arguments give these offsets explicitly.
+[`JuliaIR.runtime_layout`](@ref)) only for functions that need it. The `task_*` and
+`tls_*` keyword arguments give these offsets explicitly.
+
+The port resets the frame slots of values that died to null at the next safepoint, on
+every Julia version (JuliaLang/julia#52935; Julia's C++ pass does from Julia 1.12 on).
+`slot_resets=false`, a keyword-only option of the port, leaves the resets out, as the C++
+pass of Julia 1.10 and 1.11 does: it exists to compare the port with those versions' C++,
+not for use.
 
 See [`JuliaIR.Pass`](@ref) for `ports`, which selects this package's port or Julia's
 C++ pass.

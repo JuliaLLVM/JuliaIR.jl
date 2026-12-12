@@ -52,7 +52,6 @@ versions are fields of `JuliaIR.Dialect`:
 | loads through an argument (jlcall argument arrays) rooted by the caller | yes | yes | yes | no | no | no |
 | no frame without a safepoint after the first definition | no | no | no | yes | yes | yes |
 | roots returned in memory | `sret` arguments and the alloca passed after them | same | same | same | `julia.return_roots` argument attributes | same |
-| frame slots reset to null when their value dies | no | no | yes | yes | yes | yes |
 | null stores to rooted allocas in the prologue removed | no | no | yes | yes | yes | yes |
 | allocas of single tracked pointers placed first | yes | yes | no | no | no | no |
 | GC stack in a `gcstack` argument | no | no | no | yes | yes | yes |
@@ -199,13 +198,18 @@ doesn't reproduce what the C++ pass of an older version did instead; the differe
 tests record the resulting differences for those versions
 (`test/differential/exceptions.toml`):
 
+- Julia 1.12 (JuliaLang/julia#52935): the frame slots of values that died are reset to
+  null at the next safepoint, so that the GC doesn't keep their objects alive (a value
+  that is no longer needed stayed in its slot until another value took it or the
+  function returned). Rather than recording these differences, the differential tests
+  compare Julia 1.10 and 1.11 with the port's `slot_resets=false`, which leaves the resets
+  out.
 - Julia 1.14, backported to 1.13.5 and, the first part only, to 1.10.14
   (JuliaLang/julia#64681): the frame slot addresses of rooted allocas are computed again
   in each block that uses them, and those of tracked stores right before the store,
   rather than all in the entry block, where they stay live across the function and make
-  LLVM's MachineSinking quadratic; and on Julia 1.12 and later, which reset the slots of
-  values that died, adjacent slots that die at the same safepoint are reset together,
-  with a `memset` for four or more, at the safepoint's debug location.
+  LLVM's MachineSinking quadratic; and adjacent slots that die at the same safepoint are
+  reset together, with a `memset` for four or more, at the safepoint's debug location.
 - Julia 1.13 (JuliaLang/julia#58828): at GC state transitions, the address of the
   safepoint page is loaded with an atomic (`monotonic`) load; the plain load of Julia 1.12
   races with the other threads that change it (to suspend and resume the thread).

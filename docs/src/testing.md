@@ -280,7 +280,9 @@ julia --project=test test/upstream/derive.jl julia-src --llvm 23 --check
 ```
 
 The clone must contain all pinned commits. Patches are generated for pins whose bundled
-LLVM is older than the requested version.
+LLVM is older than the requested version. CI runs the `--check` form (job "LLVM
+compatibility patches"), so a change to a pin, a port patch or a rule fails until the
+patches are regenerated.
 
 The script applies a list of rules, one per change of LLVM. Each rule names the LLVM
 change (the version, the upstream pull request) and how Julia's own fixtures were adapted
@@ -358,8 +360,14 @@ Each comparison is one of:
   much to be rewritten away (the C++ pass produces invalid IR, or the port's analysis
   differs by decision). Such an entry names its inputs and accepts the difference when a
   line of the C++ output matches (e.g. the verifier's message, or the allocation the C++
-  keeps) and the port's output is a module that verifies;
+  keeps) and both outputs are modules that verify (unless the matching line is the
+  accepted side's failure);
 - *different*: a finding, reported with the diff, which makes the run fail.
+
+On Julia 1.10 and 1.11, the port of LateLowerGCFrame runs with `slot_resets=false`, on its
+own and in the pipelines, because the C++ of these versions doesn't reset the frame slots
+of values that died, which the port does on every version (the lit tests check the resets
+there).
 
 Inputs that don't parse or verify, inputs on which the prefix pipeline fails (listed with
 the error), and, for passes that return early without them, inputs in which (after the
