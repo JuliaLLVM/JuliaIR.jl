@@ -95,8 +95,9 @@ Fixes of later Julia versions, applied to the IR of every version:
   next instruction, such as an allocation that follows the push. The differential tests
   compare Julia 1.10 with the port's `debugloc_next=true`.
 - Julia 1.15 (JuliaLang/julia#65275): a frame slot at a constant index is addressed with
-  its byte offset (`getelementptr inbounds nuw i8`, without `nuw` before LLVM 19); older
-  versions use indices of pointers. The GEPs are equivalent, but InstCombine canonicalizes
+  its byte offset (`getelementptr inbounds nuw i8`, without `nuw` before LLVM 19), whose
+  type is the data layout's GEP index type for the frame's address space; older versions
+  use indices of pointers. The GEPs are equivalent, but InstCombine canonicalizes
   the latter to the former, and requeues the frame for each slot address it rewrites.
   Julia 1.15's pass only accepts constant slots; the port keeps the GEP over pointers for
   others. The differential tests compare the older versions with the port's

@@ -214,7 +214,8 @@ function lower_get_gc_frame_slot!(p::FinalLowerGC, target::Instruction)
     gep = if p.adopted.frame_slot_bytes && index isa LLVM.ConstantInt
         # InstCombine's canonical form: it would requeue the frame for each GEP it rewrites
         offset = (convert(UInt64, index) + GC_FRAME_HEADER_SLOTS) * pointer_size(p.gc)
-        gep = inbounds_gep!(builder, LLVM.Int8Type(), gcframe, [ConstantInt(p.gc.T_size, offset)])
+        T_index = index_type(p.gc.dl, pointer_addrspace(gcframe))
+        gep = inbounds_gep!(builder, LLVM.Int8Type(), gcframe, [ConstantInt(T_index, offset)])
         gep isa LLVM.GetElementPtrInst && LLVM.version() >= v"19" && (gep.nuw = true)
         gep
     else

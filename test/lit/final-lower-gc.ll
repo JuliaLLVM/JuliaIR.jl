@@ -16,6 +16,7 @@
 ; RUN: %if julia-ge-1.14 %{ opt -passes=FinalLowerGC -S %t/barriers.ll | FileCheck %t/barriers.ll --check-prefixes=CHECK,%if dialect.gc_final_barrier=levels %{LEVELS%} %else %{IMAGE%},%if dialect.gc_alloc_reset_safe %{RESET%} %else %{NORESET%} %}
 ; RUN: opt -passes=FinalLowerGC -S %t/amdgcn.ll | FileCheck %t/amdgcn.ll
 ; RUN: opt -passes=FinalLowerGC -S %t/i686.ll | FileCheck %t/i686.ll
+; RUN: opt -passes=FinalLowerGC -S %t/index-width.ll | FileCheck %t/index-width.ll --check-prefixes=%if llvm-ge-19 %{NUW%} %else %{INBOUNDS%}
 ; RUN: opt -passes='function(LateLowerGCFrame,FinalLowerGC)' -S %t/overaligned.ll | FileCheck %t/overaligned.ll --check-prefixes=CHECK,%if llvm-ge-19 %{NUW%} %else %{INBOUNDS%}
 
 ; the module pass and the function pass lower functions the same way (except for the
@@ -422,6 +423,32 @@ top:
   call void @julia.push_gc_frame(ptr %gcframe, i32 1)
   call void @use(ptr %gcframe)
   call void @julia.safepoint(ptr %page)
+  call void @julia.pop_gc_frame(ptr %gcframe)
+  ret void
+}
+
+;--- index-width.ll
+target datalayout = "e-m:e-p:64:64:64:32-i64:64-n8:16:32:64-S128-ni:10:11:12:13"
+target triple = "x86_64-unknown-linux-gnu"
+
+declare ptr @julia.get_pgcstack()
+declare noalias nonnull ptr @julia.new_gc_frame(i32)
+declare void @julia.push_gc_frame(ptr, i32)
+declare void @julia.pop_gc_frame(ptr)
+declare ptr @julia.get_gc_frame_slot(ptr, i32)
+declare void @use(ptr)
+
+; the byte offset of a slot has the data layout's index type, which is narrower than the
+; pointers here, not their integer type: InstCombine would rewrite the GEP otherwise
+; NUW: %slot = getelementptr inbounds nuw i8, ptr %gcframe, i32 24
+; INBOUNDS: %slot = getelementptr inbounds i8, ptr %gcframe, i32 24
+define void @f() {
+top:
+  %pgcstack = call ptr @julia.get_pgcstack()
+  %gcframe = call ptr @julia.new_gc_frame(i32 2)
+  call void @julia.push_gc_frame(ptr %gcframe, i32 2)
+  %slot = call ptr @julia.get_gc_frame_slot(ptr %gcframe, i32 1)
+  call void @use(ptr %slot)
   call void @julia.pop_gc_frame(ptr %gcframe)
   ret void
 }
